@@ -58,7 +58,8 @@ namespace DecimaEngine.Formats
 		public static List<string> Prefabs( DsFiles files, string area )
 		{
 			var found = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-			foreach ( var path in PlacementFiles( files, area ) ) Collect( files, path, found, null );
+			var scenes = ScenePlaces( files, area );
+			foreach ( var path in PlacementFiles( files, area ) ) Collect( files, path, found, null, scenes );
 			return found.OrderBy( n => n, StringComparer.OrdinalIgnoreCase ).ToList();
 		}
 
@@ -78,11 +79,12 @@ namespace DecimaEngine.Formats
 				}
 				if ( WaterPath( world.Folder, tile ) is { } water && files.Has( water ) ) world.Water.Add( water );
 			}
-			foreach ( var path in PlacementFiles( files, area ) ) Collect( files, path, null, world.Placements );
+			var scenes = ScenePlaces( files, area );
+			foreach ( var path in PlacementFiles( files, area ) ) Collect( files, path, null, world.Placements, scenes );
 			return world;
 		}
 
-		/// <summary>Tile geometry and the region's environment file: buildings live in the latter, with their concrete.</summary>
+		/// <summary>Tile geometry, the environment file, and the mission scenes that place buildings and props.</summary>
 		static IEnumerable<string> PlacementFiles( DsFiles files, string area )
 		{
 			string folder = FolderOf( area );
@@ -97,6 +99,50 @@ namespace DecimaEngine.Formats
 			foreach ( var name in files.Names )
 				if ( ( name == env || name.StartsWith( env + "/" ) ) && files.Has( name ) && !name.Contains( "/superlow/" ) && !name.Contains( "generated_content" ) )
 					yield return name;
+			foreach ( var name in files.Names )
+				if ( UseMission( name, area ) && files.Has( name ) )
+					yield return name;
+		}
+
+		/// <summary>
+		/// Mission scenes hold scenery the tiles leave out: the firing range courses, the Beach strands, Edge Knot rubble.
+		/// Cutscenes, lights, and layouts that rebuild the same ground are left out.
+		/// </summary>
+		static bool UseMission( string name, string area )
+		{
+			if ( !name.StartsWith( FolderOf( area ) + "/leveldata/gl_ld" ) || name.Contains( "generated_content" ) || name.Contains( "/superlow/" ) ) return false;
+			if ( name.EndsWith( "_script" ) || name.Contains( "/demo/" ) || name.Contains( "scn_demo" ) || name.Contains( "_demo_" ) ) return false;
+			if ( name.Contains( "/scn_lgt_" ) || name.Contains( "/lgt_" ) || name.Contains( "_light/" ) ) return false;
+			if ( name.Contains( "/subspace/" ) || name.Contains( "/enemy/" ) || name.Contains( "/race/" ) || name.Contains( "/collections/" ) ) return false;
+			if ( name.Contains( "_after" ) || name.Contains( "door_open" ) || name.Contains( "scn_00650_drift_ice" ) ) return false;
+			// Each combat simulation rebuilds the same range. The training course is the one the map shows.
+			if ( area == FiringRange && name.Contains( "/combat_training/" ) && !name.Contains( "/scn_tr_stage01/" ) ) return false;
+			return true;
+		}
+
+		/// <summary>Scene files place their children relative to the scene, so a collection needs its scene's transform.</summary>
+		static Dictionary<string, Matrix4x4> ScenePlaces( DsFiles files, string area )
+		{
+			var places = new Dictionary<string, Matrix4x4>( StringComparer.OrdinalIgnoreCase );
+			string prefix = FolderOf( area ) + "/leveldata/";
+			foreach ( var name in files.Names )
+			{
+				if ( !name.StartsWith( prefix ) || !files.Has( name ) || name.Contains( "generated_content" ) ) continue;
+				if ( name.EndsWith( "_objects" ) || name.EndsWith( "_script" ) || name.EndsWith( "_nonstreaming" ) ) continue;
+				CoreFile file;
+				try { file = files.Open( name ); }
+				catch { continue; }
+				if ( file is null ) continue;
+				foreach ( var scene in file.Objects )
+				{
+					if ( scene.Type.Name != "Scene" ) continue;
+					var world = scene.Int( "ChildTransformsRelative" ) != 0 ? Placed( scene.Part( "Orientation" ) ) : Matrix4x4.Identity;
+					places[name] = world;
+					if ( scene.Link( "ObjectCollection" )?.Path is { Length: > 0 } objects ) places[objects] = world;
+					if ( scene.Link( "NonStreamingObjectCollection" )?.Path is { Length: > 0 } extra ) places[extra] = world;
+				}
+			}
+			return places;
 		}
 
 		static bool UseLayer( string layer )
@@ -162,19 +208,20 @@ namespace DecimaEngine.Formats
 			return null;
 		}
 
-		static void Collect( DsFiles files, string path, HashSet<string> prefabs, List<WorldPlacement> placements )
+		static void Collect( DsFiles files, string path, HashSet<string> prefabs, List<WorldPlacement> placements, Dictionary<string, Matrix4x4> scenes )
 		{
 			if ( !files.Has( path ) ) return;
 			CoreFile file;
 			try { file = files.Open( path ); }
 			catch { return; }
 			if ( file is null ) return;
-			// Each instance already stands in the world
+			// Tile instances already stand in the world. Scene children are relative to their scene.
+			var parent = scenes is not null && scenes.TryGetValue( path, out var found ) ? found : Matrix4x4.Identity;
 			foreach ( var item in file.Objects )
 			{
 				if ( item.Type.Name != "PrefabInstance" || item.Link( "Prefab" )?.Path is not { Length: > 0 } prefab ) continue;
 				prefabs?.Add( prefab );
-				placements?.Add( new WorldPlacement { Prefab = prefab, Place = Placed( item.Part( "Orientation" ) ) } );
+				placements?.Add( new WorldPlacement { Prefab = prefab, Place = Placed( item.Part( "Orientation" ) ) * parent } );
 			}
 		}
 
