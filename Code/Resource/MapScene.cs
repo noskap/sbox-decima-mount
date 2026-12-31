@@ -26,8 +26,10 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 		foreach ( var tile in world.Tiles ) AddTile( ground, tile );
 
 		var props = Child( root, "Props" );
+		props.IsStatic = true;
 		int placed = 0, missing = 0;
 		var models = new Dictionary<string, Model>( StringComparer.OrdinalIgnoreCase );
+		var collision = root.AddComponent<DecimaMapCollision>();
 		foreach ( var item in world.Placements )
 		{
 			string path = Host.ModelPath( item.Prefab );
@@ -38,6 +40,8 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 			var go = Child( props, path.Substring( path.LastIndexOf( '/' ) + 1 ) );
 			go.WorldTransform = ToEngine( item.Place );
 			go.AddComponent<ModelRenderer>().Model = model;
+			if ( Solid( item.Prefab ) && model.Physics?.Parts?.Count > 0 )
+				collision.Add( go, model );
 			placed++;
 		}
 
@@ -117,7 +121,9 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 
 		var go = Child( parent, $"Tile {tile.X},{tile.Y}" );
 		go.AddComponent<ModelRenderer>().Model = model;
-		go.AddComponent<ModelCollider>().Model = model;
+		var collider = go.AddComponent<ModelCollider>();
+		collider.Model = model;
+		collider.Static = true;
 	}
 
 	static DecimaMaterial Surface( WorldTile tile )
@@ -167,6 +173,20 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 		return new Transform( DecimaWorld.ToEngine( new System.Numerics.Vector3( place.M41, place.M42, place.M43 ) ), new Rotation( rotation.X, rotation.Y, rotation.Z, rotation.W ), new Vector3( scale.X, scale.Y, scale.Z ) );
 	}
 
+	/// <summary>Grass, moss and snow decals are walked through. Rocks, cliffs, trees and buildings are not.</summary>
+	internal static bool Solid( string prefab )
+	{
+		if ( string.IsNullOrEmpty( prefab ) ) return false;
+		return !prefab.Contains( "/grass/", StringComparison.OrdinalIgnoreCase )
+			&& !prefab.Contains( "/moss/", StringComparison.OrdinalIgnoreCase )
+			&& !prefab.Contains( "/plant/", StringComparison.OrdinalIgnoreCase )
+			&& !prefab.Contains( "/flower/", StringComparison.OrdinalIgnoreCase )
+			&& !prefab.Contains( "decal", StringComparison.OrdinalIgnoreCase )
+			&& !prefab.Contains( "natr_grss", StringComparison.OrdinalIgnoreCase )
+			&& !prefab.Contains( "natr_moss", StringComparison.OrdinalIgnoreCase )
+			&& !prefab.Contains( "dc_snow", StringComparison.OrdinalIgnoreCase );
+	}
+
 	static GameObject Child( GameObject parent, string name ) => new( true, name ) { Parent = parent, NetworkMode = NetworkMode.Never };
 
 	struct Vertex
@@ -187,5 +207,61 @@ public sealed class DecimaMapView : Component, Component.ExecuteInEditor
 	void Raise()
 	{
 		if ( Scene.Camera is { } camera && camera.ZFar < 500000 ) camera.ZFar = 500000;
+	}
+}
+
+/// <summary>
+/// Solid scenery near the camera. The whole region's rocks and buildings are too many physics shapes to keep at once.
+/// </summary>
+public sealed class DecimaMapCollision : Component, Component.ExecuteInEditor
+{
+	const float Range = 12000;
+	readonly List<(GameObject Go, Model Model)> solids = new();
+	Vector3 last;
+	TimeSince since;
+	bool started;
+
+	internal void Add( GameObject go, Model model ) => solids.Add( (go, model) );
+
+	protected override void OnAwake() => Gather();
+	protected override void OnStart() => Gather();
+
+	/// <summary>Play mode copies the scene, so the list made while building is filled again from the placed models.</summary>
+	void Gather()
+	{
+		if ( solids.Count > 0 ) return;
+		var props = Scene.Directory.FindByName( "Props" ).FirstOrDefault();
+		if ( props is null ) return;
+		foreach ( var go in props.Children )
+		{
+			var model = go.Components.Get<ModelRenderer>()?.Model;
+			if ( model is null || model.IsError || model.Physics?.Parts?.Count is not > 0 ) continue;
+			if ( !MapScene.Solid( go.Name + " " + model.Name ) ) continue;
+			solids.Add( (go, model) );
+		}
+	}
+
+	protected override void OnUpdate()
+	{
+		var origin = Scene.Camera?.WorldPosition ?? WorldPosition;
+		if ( started && since < 0.2f && origin.DistanceSquared( last ) < 400 * 400 ) return;
+		started = true;
+		since = 0;
+		last = origin;
+		float range2 = Range * Range;
+		foreach ( var (go, model) in solids )
+		{
+			if ( !go.IsValid() ) continue;
+			bool near = go.WorldPosition.DistanceSquared( origin ) <= range2;
+			var collider = go.Components.Get<ModelCollider>();
+			if ( near && collider is null )
+			{
+				collider = go.AddComponent<ModelCollider>();
+				collider.Model = model;
+				collider.Static = true;
+			}
+			else if ( !near && collider is not null )
+				collider.Destroy();
+		}
 	}
 }
