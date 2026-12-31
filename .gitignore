@@ -33,6 +33,8 @@ __pycache__/
 *.core.stream
 *.dds
 *.ppm
+*.glb
+export/
 
 # Windows and macOS
 Thumbs.db

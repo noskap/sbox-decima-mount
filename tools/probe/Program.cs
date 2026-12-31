@@ -38,6 +38,7 @@ switch ( args.FirstOrDefault() )
 	case "ds1map": Ds1Map( args.Skip( 1 ).ToArray() ); break;
 	case "ds1world": Ds1World( args ); break;
 	case "ds1find": Ds1Find( args.Skip( 1 ).ToArray() ); break;
+	case "grfg": Export.GreenFigures( args.Length > 1 ? args[1] : @"D:\dev\dsdc-green-figures" ); break;
 	default: Console.WriteLine( "oodle [chunks per archive]" ); break;
 }
 
