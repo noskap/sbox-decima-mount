@@ -687,7 +687,7 @@ static void Ds1World( string[] args )
 {
 	using var files = Open();
 	var timer = Stopwatch.StartNew();
-	string area = args.Length > 1 ? args[1] : DecimaWorld.Eastern;
+	string area = args.Length > 1 ? args[1] : DecimaWorld.Prologue;
 	var prefabs = DecimaWorld.Prefabs( files, area );
 	var world = DecimaWorld.Read( files, area, area );
 	int missing = prefabs.Count( p => !files.Has( p ) && !files.Has( p + "_resource" ) );

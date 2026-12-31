@@ -44,7 +44,7 @@ namespace DecimaEngine.Formats
 		public readonly List<string> Water = new List<string>();
 		public readonly List<string> Problems = new List<string>();
 
-		public const string Eastern = "_l000_area00";
+		public const string Prologue = "_l000_area00";
 		public const string Central = "_l200_area02";
 
 		/// <summary>The prefabs a region places, so the mount can register them as models.</summary>

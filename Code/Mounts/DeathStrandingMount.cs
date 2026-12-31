@@ -46,7 +46,7 @@ public sealed class DeathStrandingMount : DecimaMount
 			else scenery++;
 		}
 		int maps = 0, extra = 0;
-		foreach ( var (id, area, title) in new[] { ("eastern", DecimaWorld.Eastern, "Eastern Region"), ("central", DecimaWorld.Central, "Central Region") } )
+		foreach ( var (id, area, title) in new[] { ("prologue", DecimaWorld.Prologue, "Prologue"), ("central", DecimaWorld.Central, "Central Region") } )
 		{
 			if ( !files.Has( $"levels/worlds/{area}/leveldata" ) || !taken.Add( $"maps/{id}.scene" ) ) continue;
 			context.Add( ResourceType.Scene, "maps/" + id, new MapScene( area, title ) );
