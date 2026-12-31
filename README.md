@@ -3,7 +3,7 @@
 Brings models from **Death Stranding Director's Cut** and **Death Stranding 2: On the Beach** into s&box, read at run
 time from your own installed Steam copies. No models, textures or other game files are included in this repository.
 
-> **Early version.** Models from both games load in s&box. The Prologue and Central Region can be opened as maps.
+> **Early version.** Models from both games load in s&box. The Prologue, Central Region, and the three war nightmares can be opened as maps.
 
 ## Features
 
@@ -17,7 +17,7 @@ time from your own installed Steam copies. No models, textures or other game fil
 | Body groups | Yes | Yes | Switch parts such as hoods, masks and gear on and off |
 | Collision | Yes | Yes | Approximate shapes made from the model; bullets hit the exact surface |
 | Original names | Yes | Partly | Death Stranding 2 doesn't store any. See the known problems |
-| Maps | Prologue and Central | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The Central Region is experimental. The Eastern Region and the other regions are not in yet |
+| Maps | Prologue, Central, WW1, WW2 and Vietnam | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The Central Region is experimental. The Eastern Region and the other regions are not in yet |
 | Animations | No | No | Models stand in their rest pose |
 | Facial animation | No | No | |
 | Ragdolls | Yes | Yes | Fitted to the skeleton and skin. Spawn a character or creature and it falls as a ragdoll |
@@ -52,7 +52,7 @@ To update, get the latest version and run the installer again. To remove the mou
 |---|---|
 | `assembled/` | Whole characters, creatures, vehicles, weapons and items. Start here |
 | `building_blocks/`, `compound_blocks/`, `prefabs/` | Props, scenery and buildings |
-| `maps/prologue`, `maps/central` | The prologue landscape and the Central Region, as maps. The Central Region is experimental: see the warnings below |
+| `maps/prologue`, `maps/central`, `maps/ww1`, `maps/ww2`, `maps/vietnam` | The prologue landscape, the Central Region, and Cliff's three war nightmares, as maps. The Central Region is experimental: see the warnings below |
 | `worlds/` | Pieces of level geometry (Death Stranding Director's Cut) |
 | `parts/` | Single parts of assembled models, for developers |
 | `unnamed/` | Models whose name couldn't be worked out (Death Stranding 2) |

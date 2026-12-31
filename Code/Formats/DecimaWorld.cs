@@ -46,6 +46,9 @@ namespace DecimaEngine.Formats
 
 		public const string Prologue = "_l000_area00";
 		public const string Central = "_l200_area02";
+		public const string Ww1 = "_l500_warrior01";
+		public const string Ww2 = "_l510_warrior02";
+		public const string Vietnam = "_l520_warrior03";
 
 		/// <summary>The prefabs a region places, so the mount can register them as models.</summary>
 		public static List<string> Prefabs( DsFiles files, string area )
