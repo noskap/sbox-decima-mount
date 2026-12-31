@@ -1,0 +1,166 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace DecimaEngine.Formats
+{
+	using Matrix4x4 = System.Numerics.Matrix4x4;
+	using Vector3 = System.Numerics.Vector3;
+
+	/// <summary>One square of a region's ground: its heights, two to a metre, and the picture painted from above.</summary>
+	public sealed class WorldTile
+	{
+		public int X, Y;
+		public int Width, Height;
+		/// <summary>Metres, row 0 at the tile's south edge.</summary>
+		public float[] Heights;
+		public TextureData Albedo;
+
+		public float HeightAt( float u, float v )
+		{
+			if ( Heights is null || Width < 2 || Height < 2 ) return 0;
+			float x = Math.Clamp( u, 0, 1 ) * ( Width - 1 ), y = Math.Clamp( v, 0, 1 ) * ( Height - 1 );
+			int x0 = (int)x, y0 = (int)y, x1 = Math.Min( x0 + 1, Width - 1 ), y1 = Math.Min( y0 + 1, Height - 1 );
+			float tx = x - x0, ty = y - y0;
+			float a = Heights[y0 * Width + x0], b = Heights[y0 * Width + x1], c = Heights[y1 * Width + x0], d = Heights[y1 * Width + x1];
+			return ( a + ( b - a ) * tx ) + ( ( c + ( d - c ) * tx ) - ( a + ( b - a ) * tx ) ) * ty;
+		}
+	}
+
+	/// <summary>A prefab standing in the world. The transform is the game's: metres, y forward, z up.</summary>
+	public sealed class WorldPlacement
+	{
+		public string Prefab;
+		public Matrix4x4 Place;
+	}
+
+	/// <summary>A Death Stranding region, read from its tiles.</summary>
+	public sealed class DecimaWorld
+	{
+		public string Id, Title, Folder;
+		public float TileSize = 256;
+		public readonly List<WorldTile> Tiles = new List<WorldTile>();
+		public readonly List<WorldPlacement> Placements = new List<WorldPlacement>();
+		public readonly List<string> Water = new List<string>();
+		public readonly List<string> Problems = new List<string>();
+
+		public const string Eastern = "_l000_area00";
+
+		/// <summary>The prefabs a region places, so the mount can register them as models.</summary>
+		public static List<string> Prefabs( DsFiles files, string area )
+		{
+			var found = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+			foreach ( var tile in TileNames( files, area ) )
+				foreach ( var layer in Layers )
+					Collect( files, $"{FolderOf( area )}/tiles/{tile}/layers/geometry/{layer}", found, null );
+			return found.OrderBy( n => n, StringComparer.OrdinalIgnoreCase ).ToList();
+		}
+
+		public static DecimaWorld Read( DsFiles files, string area, string title )
+		{
+			var world = new DecimaWorld { Id = area, Title = title, Folder = FolderOf( area ) };
+			foreach ( var tile in TileNames( files, area ) )
+			{
+				if ( !TryTile( tile, out int x, out int y ) ) continue;
+				try
+				{
+					if ( ReadTile( files, world.Folder, tile, x, y ) is { } ground ) world.Tiles.Add( ground );
+				}
+				catch ( Exception e )
+				{
+					world.Problems.Add( $"{tile}: {e.Message}" );
+				}
+				foreach ( var layer in Layers )
+					Collect( files, $"{world.Folder}/tiles/{tile}/layers/geometry/{layer}", null, world.Placements );
+				if ( WaterPath( world.Folder, tile ) is { } water && files.Has( water ) ) world.Water.Add( water );
+			}
+			return world;
+		}
+
+		static readonly string[] Layers = { "nature", "height_rocks", "manmade", "gimmick" };
+
+		static string FolderOf( string area ) => "levels/worlds/" + area;
+
+		static IEnumerable<string> TileNames( DsFiles files, string area )
+		{
+			string prefix = FolderOf( area ) + "/tiles/";
+			return files.Names.Where( n => n.StartsWith( prefix ) && n.EndsWith( "/tileresource" ) && files.Has( n ) )
+				.Select( n => n.Substring( prefix.Length, n.Length - prefix.Length - "/tileresource".Length ) )
+				.Distinct().OrderBy( n => n, StringComparer.Ordinal );
+		}
+
+		static string WaterPath( string folder, string tile )
+		{
+			if ( !TryTile( tile, out int x, out int y ) ) return null;
+			return $"{folder}/tiles/{tile}/layers/water/tile_{x}_{y}_water";
+		}
+
+		static bool TryTile( string name, out int x, out int y )
+		{
+			x = y = 0;
+			var bits = name.Split( '_' );
+			return bits.Length == 3 && bits[0] == "tile" && bits[1].StartsWith( "x" ) && bits[2].StartsWith( "y" )
+				&& int.TryParse( bits[1].Substring( 1 ), out x ) && int.TryParse( bits[2].Substring( 1 ), out y );
+		}
+
+		static WorldTile ReadTile( DsFiles files, string folder, string tile, int x, int y )
+		{
+			var height = TextureOf( files, $"{folder}/tiles/{tile}/worlddata/worlddata_height_terrain" );
+			if ( height?.Data is null || height.Format != PixelFormat.R16 ) return null;
+			var ground = new WorldTile { X = x, Y = y, Width = height.Width, Height = height.Height, Heights = new float[height.Width * height.Height] };
+			// The picture's first row is the tile's north edge; heights are stored as a share of 2048 m
+			for ( int row = 0; row < height.Height; row++ )
+				for ( int col = 0; col < height.Width; col++ )
+				{
+					int src = ( ( height.Height - 1 - row ) * height.Width + col ) * 2;
+					ground.Heights[row * height.Width + col] = BitConverter.ToUInt16( height.Data, src ) / 65535f * 2048f;
+				}
+			ground.Albedo = TextureOf( files, $"{folder}/tiles/{tile}/worlddata/worlddata_flattened_albedo" );
+			return ground;
+		}
+
+		static TextureData TextureOf( DsFiles files, string path )
+		{
+			if ( !files.Has( path ) ) return null;
+			var file = files.Open( path );
+			foreach ( var item in file.Objects )
+			{
+				if ( item.Extra is TextureData texture ) return texture;
+				if ( files.Follow( item, item.Link( "ResultTexture" ) )?.Extra is TextureData linked ) return linked;
+			}
+			return null;
+		}
+
+		static void Collect( DsFiles files, string path, HashSet<string> prefabs, List<WorldPlacement> placements )
+		{
+			if ( !files.Has( path ) ) return;
+			CoreFile file;
+			try { file = files.Open( path ); }
+			catch { return; }
+			if ( file is null ) return;
+			// Each instance already stands in the world
+			foreach ( var item in file.Objects )
+			{
+				if ( item.Type.Name != "PrefabInstance" || item.Link( "Prefab" )?.Path is not { Length: > 0 } prefab ) continue;
+				prefabs?.Add( prefab );
+				placements?.Add( new WorldPlacement { Prefab = prefab, Place = Placed( item.Part( "Orientation" ) ) } );
+			}
+		}
+
+		/// <summary>The game's placement: columns of the turn, then the position.</summary>
+		public static Matrix4x4 Placed( DecimaObject place )
+		{
+			if ( place?.Part( "Orientation" ) is { } turn && place.Part( "Position" ) is { } at
+				&& turn.Part( "Col0" ) is { } a && turn.Part( "Col1" ) is { } b && turn.Part( "Col2" ) is { } c )
+				return new Matrix4x4(
+					a.Float( "X" ), a.Float( "Y" ), a.Float( "Z" ), 0, b.Float( "X" ), b.Float( "Y" ), b.Float( "Z" ), 0,
+					c.Float( "X" ), c.Float( "Y" ), c.Float( "Z" ), 0, at.Float( "X" ), at.Float( "Y" ), at.Float( "Z" ), 1 );
+			return Matrix4x4.Identity;
+		}
+
+		/// <summary>The game's y-forward metres to s&amp;box inches, x forward.</summary>
+		public static Vector3 ToEngine( Vector3 game ) => new( game.Y * Scale, -game.X * Scale, game.Z * Scale );
+
+		public const float Scale = 39.3701f;
+	}
+}

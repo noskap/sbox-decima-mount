@@ -265,7 +265,12 @@ DS1_WANTED = re.compile(
     r"|ArtPartsSubModelResource|ArtPartsSubModelWithChildrenResource|ArtPartsDataResource|ArtPartsCoverModelResource|ArtPartsCoverAndAnimResource"
     r"|ArtPartsExtraResource|ArtPartsSubModelExtraResource|ArtPartsVariationResource|SkinnedModelResource|BodyVariant|DSPlayerBodyVariant"
     r"|PrefabResource|DSPrefabResource|PrefabInstance|ObjectCollection|PrefetchList|DestructibilityPart|DestructibilityPartStateResource|DataBufferResource"
-    r"|DSRenderEffectSwapper|DSRenderEffectSwapperElement|DSUIUniformCustomizeResource|DSUIUniformCustomizeColorListResource)$"
+    r"|DSRenderEffectSwapper|DSRenderEffectSwapperElement|DSUIUniformCustomizeResource|DSUIUniformCustomizeColorListResource"
+    r"|Terrain|TerrainTileData|Level|LevelData|LevelDataGame|PlacementTile|PlacementLayer|PlacementLayerGroup|PlacementBakePrefabCollection"
+    r"|PlacementBakeData|PlacementProceduralData|PlacementResourceRegister|StreamingTileResource|StreamingTileLODResource|StreamingTileStateResource"
+    r"|TileBasedStreamingStrategyResource|DSTileBasedStreamingStrategyStreamingResource|WorldDataTextureMap|WorldDataGeneratedMap|WorldDataTextureMapEntry"
+    r"|WorldDataPlacementMap|PhysicsCollisionResource|PhysicsCollisionInstance|PhysicsHeightMapOffsetCollisionResource|Scene|SceneResource"
+    r"|WorldDataArea|MeshExportRegion|StaticMeshInstance)$"
 )
 
 

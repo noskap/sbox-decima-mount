@@ -33,6 +33,10 @@ switch ( args.FirstOrDefault() )
 	case "ds1swap": { using var f = Open(); Ds2.Swap( f, args[1] ); break; }
 	case "ds1types": { using var f = Open(); Ds2.Colours( f, args ); break; }
 	case "ds1bind": { using var f = Open(); Ds2.First( f, args ); break; }
+	case "names": Names( args.Skip( 1 ).ToArray() ); break;
+	case "types": Types( args.Skip( 1 ).ToArray() ); break;
+	case "ds1map": Ds1Map( args.Skip( 1 ).ToArray() ); break;
+	case "ds1world": Ds1World(); break;
 	default: Console.WriteLine( "oodle [chunks per archive]" ); break;
 }
 
@@ -69,6 +73,46 @@ static void CheckOodle( int each )
 	Console.WriteLine( $"{same} chunks identical, {wrong.Values.Sum()} not; {bytes >> 20} MB, ours {rate( ours ):F0} MB/s, theirs {rate( theirs ):F0} MB/s" );
 	foreach ( var pair in wrong.OrderByDescending( p => p.Value ).Take( 12 ) ) Console.WriteLine( $"  {pair.Value}: {pair.Key}" );
 }
+static void Names( string[] filters )
+{
+	using var files = Open();
+	IEnumerable<string> names = files.Names.Where( files.Has ).Distinct().OrderBy( n => n, StringComparer.Ordinal );
+	if ( filters.Length > 0 ) names = names.Where( n => filters.All( f => n.Contains( f, StringComparison.OrdinalIgnoreCase ) ) );
+	foreach ( var name in names ) Console.WriteLine( name );
+}
+
+static void Types( string[] filters )
+{
+	using var files = Open();
+	var known = File.Exists( @"..\..\build\ds1_names.txt" )
+		? File.ReadLines( @"..\..\build\ds1_names.txt" ).ToDictionary( l => Convert.ToUInt64( l[..16], 16 ), l => l[17..] )
+		: new Dictionary<ulong, string>();
+	IEnumerable<string> names = files.Names.Where( files.Has ).Distinct();
+	if ( filters.Length > 0 ) names = names.Where( n => filters.All( f => n.Contains( f, StringComparison.OrdinalIgnoreCase ) ) );
+	var counts = new Dictionary<string, int>();
+	var example = new Dictionary<string, string>();
+	int filesRead = 0, skipped = 0;
+	foreach ( var name in names )
+	{
+		var data = files.Read( name );
+		if ( data is null ) continue;
+		filesRead++;
+		for ( int at = 0; at + 12 <= data.Length; )
+		{
+			int size = BitConverter.ToInt32( data, at + 8 );
+			ulong hash = BitConverter.ToUInt64( data, at );
+			var type = files.Types.Find( hash )?.Name ?? known.GetValueOrDefault( hash ) ?? hash.ToString( "x16" );
+			counts[type] = counts.GetValueOrDefault( type ) + 1;
+			example.TryAdd( type, name );
+			if ( size < 0 || size > data.Length - at - 12 ) { skipped++; break; }
+			at += 12 + size;
+		}
+	}
+	Console.WriteLine( $"{filesRead} files, {counts.Values.Sum()} objects, {skipped} truncated" );
+	foreach ( var pair in counts.OrderByDescending( p => p.Value ) )
+		Console.WriteLine( $"{pair.Value,8} {pair.Key}  {example[pair.Key]}" );
+}
+
 static DsFiles Open()
 {
 	var timer = Stopwatch.StartNew();
@@ -458,6 +502,184 @@ static void SaveDds( string name, TextureRole role, string folder )
 	foreach ( var set in files.Open( name ).Objects.Where( o => o.Type.Name == "TextureSet" ) )
 		foreach ( var (own, use) in DecimaMaterial.Set( files, set, name ) )
 			if ( own == role && Dds.From( use.Data, files.Read, 1024 ) is { } dds ) { File.WriteAllBytes( Path.Combine( folder, $"{n++}.dds" ), dds ); Console.WriteLine( $"{name} {role} format {use.Data.Format} channel {use.Channel} space {use.Data.ColorSpace}" ); }
+}
+
+static void Ds1Map( string[] args )
+{
+	using var files = Open();
+	const string area = "levels/worlds/_l000_area00";
+	var tiles = files.Names.Where( n => n.StartsWith( area + "/tiles/tile_" ) && n.EndsWith( "/tileresource" ) && files.Has( n ) )
+		.Select( n => n.Substring( area.Length + 7, n.Length - area.Length - 7 - "/tileresource".Length ) ).OrderBy( n => n ).ToArray();
+	Console.WriteLine( $"{tiles.Length} tiles" );
+
+	var layers = new[] { "nature", "nature_demo", "height_rocks", "manmade", "gimmick", "collision" };
+	var counts = layers.ToDictionary( l => l, _ => 0 );
+	var unique = new HashSet<string>();
+	var kinds = new Dictionary<string, int>();
+	float minX = 1e9f, minY = 1e9f, minZ = 1e9f, maxX = -1e9f, maxY = -1e9f, maxZ = -1e9f;
+	int missing = 0, placed = 0;
+	foreach ( var tile in tiles )
+		foreach ( var layer in layers )
+		{
+			string path = $"{area}/tiles/{tile}/layers/geometry/{layer}";
+			if ( !files.Has( path ) ) continue;
+			var file = files.Open( path );
+			foreach ( var item in file.Objects.Where( o => o.Type.Name == "PrefabInstance" ) )
+			{
+				counts[layer]++;
+				placed++;
+				var at = item.Part( "Orientation" )?.Part( "Position" );
+				if ( at is not null )
+				{
+					float x = at.Float( "X" ), y = at.Float( "Y" ), z = at.Float( "Z" );
+					minX = Math.Min( minX, x ); maxX = Math.Max( maxX, x );
+					minY = Math.Min( minY, y ); maxY = Math.Max( maxY, y );
+					minZ = Math.Min( minZ, z ); maxZ = Math.Max( maxZ, z );
+				}
+				string prefab = item.Link( "Prefab" )?.Path ?? "";
+				if ( prefab.Length == 0 ) { missing++; continue; }
+				unique.Add( prefab );
+				string kind = prefab.Contains( "/grass/" ) ? "grass" : prefab.Contains( "/moss/" ) ? "moss" : prefab.Contains( "/rock/" ) || prefab.Contains( "/cliff/" ) ? "rock" : prefab.Contains( "/tree/" ) || prefab.Contains( "/bush/" ) ? "plant" : prefab.Contains( "/manmade/" ) || prefab.Contains( "/building" ) ? "manmade" : "other";
+				kinds[kind] = kinds.GetValueOrDefault( kind ) + 1;
+			}
+		}
+	Console.WriteLine( $"{placed} placements, {unique.Count} prefabs, {missing} without a path" );
+	foreach ( var pair in counts ) Console.WriteLine( $"  {pair.Value,7} {pair.Key}" );
+	foreach ( var pair in kinds.OrderByDescending( p => p.Value ) ) Console.WriteLine( $"  {pair.Value,7} {pair.Key}" );
+	Console.WriteLine( $"bounds x {minX:0}..{maxX:0} y {minY:0}..{maxY:0} z {minZ:0}..{maxZ:0}" );
+
+	// Height of tile 0,0 against the placements standing on it
+	var heightFile = files.Open( $"{area}/tiles/tile_x00_y00/worlddata/worlddata_height_terrain" );
+	var heightMap = heightFile.Objects.Select( o => o.Extra as TextureData ?? ( files.Follow( o, o.Link( "ResultTexture" ) )?.Extra as TextureData ) ).FirstOrDefault( t => t is not null );
+	var tileData = files.Open( $"{area}/tiles/tile_x00_y00/layers/terrain/terraintiledata" ).Objects.First( o => o.Type.Name == "TerrainTileData" );
+	float lo = tileData.Part( "MappedHeightRange" ).Float( "Min" ), hi = tileData.Part( "MappedHeightRange" ).Float( "Max" );
+	Console.WriteLine( $"height {heightMap.Width}x{heightMap.Height} format {heightMap.Format}, mapped {lo}..{hi}, bytes {heightMap.Data.Length}" );
+	ushort Sample( int x, int y ) => BitConverter.ToUInt16( heightMap.Data, (y * heightMap.Width + x) * 2 );
+	int rawMin = 65535, rawMax = 0;
+	for ( int i = 0; i < heightMap.Width * heightMap.Height; i++ )
+	{
+		int v = BitConverter.ToUInt16( heightMap.Data, i * 2 );
+		rawMin = Math.Min( rawMin, v ); rawMax = Math.Max( rawMax, v );
+	}
+	Console.WriteLine( $"raw {rawMin}..{rawMax}; as mapped {lo + rawMin / 65535f * ( hi - lo ):0.0}..{lo + rawMax / 65535f * ( hi - lo ):0.0}; as 0..2048 {rawMin / 65535f * 2048:0.0}..{rawMax / 65535f * 2048:0.0}" );
+
+	var nature = files.Open( $"{area}/tiles/tile_x00_y00/layers/geometry/nature" );
+	int compared = 0; double errMapped = 0, errFull = 0;
+	foreach ( var item in nature.Objects.Where( o => o.Type.Name == "PrefabInstance" ).Take( 80 ) )
+	{
+		var at = item.Part( "Orientation" ).Part( "Position" );
+		float x = at.Float( "X" ), y = at.Float( "Y" ), z = at.Float( "Z" );
+		if ( x < 0 || y < 0 || x >= 256 || y >= 256 ) continue;
+		int sx = Math.Clamp( (int)( x / 256f * ( heightMap.Width - 1 ) ), 0, heightMap.Width - 1 );
+		int sy = Math.Clamp( (int)( y / 256f * ( heightMap.Height - 1 ) ), 0, heightMap.Height - 1 );
+		float raw = Sample( sx, sy ) / 65535f;
+		float rawFlip = Sample( sx, heightMap.Height - 1 - sy ) / 65535f;
+		errMapped += Math.Abs( z - ( lo + raw * ( hi - lo ) ) );
+		errFull += Math.Abs( z - raw * 2048 );
+		compared++;
+		if ( compared <= 6 ) Console.WriteLine( $"  place {x:0.0},{y:0.0} z {z:0.0} height {raw * 2048:0.0} flip {rawFlip * 2048:0.0}" );
+	}
+	Console.WriteLine( $"placement vs height, {compared} samples: mapped mean err {errMapped / Math.Max( 1, compared ):0.00} m, 0..2048 mean err {errFull / Math.Max( 1, compared ):0.00} m" );
+	foreach ( var layer in layers )
+	{
+		string path = $"{area}/tiles/tile_x00_y00/layers/geometry/{layer}";
+		if ( !files.Has( path ) ) { Console.WriteLine( $"tile 0,0 {layer}: missing" ); continue; }
+		var file = files.Open( path );
+		Console.WriteLine( $"tile 0,0 {layer}: {file.Objects.Count( o => o.Type.Name == "PrefabInstance" )} prefabs, {file.Objects.Count} objects, {string.Join( ", ", file.Objects.GroupBy( o => o.Type.Name ).OrderByDescending( g => g.Count() ).Take( 6 ).Select( g => g.Count() + " " + g.Key ) )}" );
+	}
+
+	if ( args.Contains( "picture" ) )
+	{
+		Directory.CreateDirectory( @"..\..\build" );
+		int size = 12 * 64;
+		var rgb = new byte[size * size * 3];
+		var grey = new byte[size * size];
+		float worldLo = 1e9f, worldHi = -1e9f;
+		var heights = new float[size * size];
+		foreach ( var tile in tiles )
+		{
+			if ( !TryTile( tile, out int tx, out int ty ) ) continue;
+			var file = files.Open( $"{area}/tiles/{tile}/worlddata/worlddata_height_terrain" );
+			var map = file.Objects.Select( o => files.Follow( o, o.Link( "ResultTexture" ) )?.Extra as TextureData ).FirstOrDefault( t => t is not null );
+			var data = files.Open( $"{area}/tiles/{tile}/layers/terrain/terraintiledata" ).Objects.FirstOrDefault( o => o.Type.Name == "TerrainTileData" );
+			if ( map?.Data is null || data is null ) continue;
+			float a = data.Part( "MappedHeightRange" ).Float( "Min" ), b = data.Part( "MappedHeightRange" ).Float( "Max" );
+			int ox = ( tx + 6 ) * 64, oy = ( 5 - ty ) * 64;
+			for ( int y = 0; y < 64; y++ )
+				for ( int x = 0; x < 64; x++ )
+				{
+					int sx = x * ( map.Width - 1 ) / 63, sy = y * ( map.Height - 1 ) / 63;
+					float h = a + BitConverter.ToUInt16( map.Data, (sy * map.Width + sx) * 2 ) / 65535f * ( b - a );
+					heights[( oy + y ) * size + ox + x] = h;
+					worldLo = Math.Min( worldLo, h ); worldHi = Math.Max( worldHi, h );
+				}
+			var albedoFile = files.Has( $"{area}/tiles/{tile}/worlddata/worlddata_flattened_albedo" ) ? files.Open( $"{area}/tiles/{tile}/worlddata/worlddata_flattened_albedo" ) : null;
+			var albedo = albedoFile?.Objects.Select( o => files.Follow( o, o.Link( "ResultTexture" ) )?.Extra as TextureData ).FirstOrDefault( t => t is not null );
+			if ( albedo is not null && Dds.From( albedo, files.Read, 64 ) is { } dds )
+			{
+				string tmp = Path.Combine( Path.GetTempPath(), "ds1_albedo.dds" );
+				File.WriteAllBytes( tmp, dds );
+				string raw = tmp + ".raw";
+				File.WriteAllText( Path.Combine( Path.GetTempPath(), "ds1_albedo.py" ), "from PIL import Image\nimport sys\ni=Image.open(sys.argv[1]).convert('RGB').resize((64,64))\nopen(sys.argv[2],'wb').write(i.tobytes())\n" );
+				System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( "python", $"\"{Path.Combine( Path.GetTempPath(), "ds1_albedo.py" )}\" \"{tmp}\" \"{raw}\"" ) { UseShellExecute = false } ).WaitForExit();
+				if ( File.Exists( raw ) )
+				{
+					var pixels = File.ReadAllBytes( raw );
+					for ( int y = 0; y < 64; y++ )
+						for ( int x = 0; x < 64; x++ )
+						{
+							int src = (y * 64 + x) * 3, dst = ( ( oy + y ) * size + ox + x ) * 3;
+							rgb[dst] = pixels[src]; rgb[dst + 1] = pixels[src + 1]; rgb[dst + 2] = pixels[src + 2];
+						}
+				}
+			}
+		}
+		for ( int i = 0; i < heights.Length; i++ ) grey[i] = (byte)Math.Clamp( ( heights[i] - worldLo ) / Math.Max( 1, worldHi - worldLo ) * 255, 0, 255 );
+		File.WriteAllBytes( @"..\..\build\east_height.raw", grey );
+		File.WriteAllBytes( @"..\..\build\east_albedo.raw", rgb );
+		File.WriteAllText( @"..\..\build\east_picture.py", "from PIL import Image\nimport sys\nn=int(sys.argv[1])\nImage.frombytes('L',(n,n),open(r'D:\\dev\\sbox-decima-mount\\build\\east_height.raw','rb').read()).save(r'D:\\dev\\sbox-decima-mount\\build\\east_height.png')\nImage.frombytes('RGB',(n,n),open(r'D:\\dev\\sbox-decima-mount\\build\\east_albedo.raw','rb').read()).save(r'D:\\dev\\sbox-decima-mount\\build\\east_albedo.png')\n" );
+		System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( "python", $"D:\\dev\\sbox-decima-mount\\build\\east_picture.py {size}" ) { UseShellExecute = false } ).WaitForExit();
+		Console.WriteLine( $"wrote east_height.png and east_albedo.png, height {worldLo:0}..{worldHi:0}" );
+	}
+
+	if ( args.Contains( "tile" ) )
+	{
+		var timer = Stopwatch.StartNew();
+		var file = files.Open( $"{area}/tiles/tile_x00_y00/layers/geometry/nature" );
+		var root = file.Objects.First( o => o.Type.Name == "ObjectCollection" );
+		var model = DecimaModelBuilder.Build( files, root );
+		Console.WriteLine( $"nature tile model: {model.Meshes.Count} meshes, {model.Triangles} triangles, {timer.ElapsedMilliseconds} ms" );
+		foreach ( var problem in model.Problems.Take( 6 ) ) Console.WriteLine( "  " + problem );
+		if ( model.Meshes.Count > 0 )
+		{
+			var min = model.Meshes.SelectMany( m => m.Positions ).Aggregate( System.Numerics.Vector3.Min );
+			var max = model.Meshes.SelectMany( m => m.Positions ).Aggregate( System.Numerics.Vector3.Max );
+			Console.WriteLine( $"  model bounds {min} .. {max}" );
+		}
+	}
+}
+
+static void Ds1World()
+{
+	using var files = Open();
+	var timer = Stopwatch.StartNew();
+	var prefabs = DecimaWorld.Prefabs( files, DecimaWorld.Eastern );
+	var world = DecimaWorld.Read( files, DecimaWorld.Eastern, "Eastern Region" );
+	int missing = prefabs.Count( p => !files.Has( p ) && !files.Has( p + "_resource" ) );
+	Console.WriteLine( $"{world.Tiles.Count} tiles, {world.Placements.Count} placements, {prefabs.Count} prefabs, {missing} missing, {world.Water.Count} water, {timer.ElapsedMilliseconds} ms" );
+	foreach ( var problem in world.Problems.Take( 8 ) ) Console.WriteLine( "  " + problem );
+	if ( world.Tiles.Count > 0 )
+	{
+		var tile = world.Tiles.First( t => t.X == 0 && t.Y == 0 );
+		Console.WriteLine( $"tile 0,0 height {tile.HeightAt( 0.5f, 0.5f ):0.0} m, albedo {tile.Albedo?.Width}x{tile.Albedo?.Height}" );
+	}
+}
+
+static bool TryTile( string name, out int x, out int y )
+{
+	x = y = 0;
+	var bits = name.Split( '_' );
+	return bits.Length == 3 && bits[0] == "tile" && bits[1].StartsWith( "x" ) && bits[2].StartsWith( "y" ) && int.TryParse( bits[1][1..], out x ) && int.TryParse( bits[2][1..], out y );
 }
 
 partial class Program

@@ -20,6 +20,7 @@ public sealed class DeathStrandingMount : DecimaMount
 	BaseFileSystem fileSystem;
 	DsFiles files;
 	internal override IDecimaFiles Files => files;
+	internal DsFiles GameFiles => files;
 
 	protected override void Initialize( InitializeContext context )
 	{
@@ -44,10 +45,33 @@ public sealed class DeathStrandingMount : DecimaMount
 			else if ( name.StartsWith( "ds/artparts/" ) ) people++;
 			else scenery++;
 		}
+		int maps = 0, extra = 0;
+		if ( taken.Add( "maps/eastern.scene" ) )
+		{
+			context.Add( ResourceType.Scene, "maps/eastern", new MapScene() );
+			maps = 1;
+		}
+		foreach ( var prefab in DecimaWorld.Prefabs( files, DecimaWorld.Eastern ) )
+		{
+			if ( ModelPath( prefab ) is not { } path || !taken.Add( path ) ) continue;
+			string source = files.Has( prefab + "_resource" ) ? prefab + "_resource" : prefab;
+			context.Add( ResourceType.Model, path, new ModelLoader( source ) );
+			extra++;
+		}
 		Log.Info( $"{LogName}: {files.ArchiveCount} archives, {files.Count} files, {files.Names.Length} names in {timer.ElapsedMilliseconds} ms: "
-			+ $"{people} assembled models, {scenery} props and buildings, {parts} single parts" );
+			+ $"{people} assembled models, {scenery} props and buildings, {parts} single parts, {maps} map, {extra} more for it" );
 		IsMounted = true;
 		return Task.CompletedTask;
+	}
+
+	/// <summary>The mount path of a placed prefab, or null when the game has no model for it.</summary>
+	internal string ModelPath( string prefab )
+	{
+		if ( prefab is null ) return null;
+		if ( files.Has( prefab + "_resource" ) && Place( prefab + "_resource", out _ ) is { } known ) return known;
+		if ( files.Has( prefab ) && DecimaModelBuilder.Root( files.Open( prefab ).Objects ) is not null )
+			return "maps/prefabs/" + prefab.Replace( '\\', '/' ).TrimStart( '/' );
+		return null;
 	}
 
 	protected override void Shutdown()

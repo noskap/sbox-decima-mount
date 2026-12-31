@@ -2,6 +2,7 @@
   "Title": "Decima Engine",
   "Type": "mount",
   "Org": "local",
+  "OrgTitle": null,
   "Ident": "decimaengine",
   "Schema": 1,
   "IncludeSourceFiles": false,
@@ -14,6 +15,9 @@
     "ds2"
   ],
   "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
   "Metadata": {
     "ParentPackage": "facepunch.sandbox",
     "StartupScene": "scenes/sandbox.scene"
