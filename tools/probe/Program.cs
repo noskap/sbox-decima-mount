@@ -15,8 +15,21 @@ switch ( args.FirstOrDefault() )
 	case "render": RenderAll( args ); break;
 	case "parts": Parts( args[1] ); break;
 	case "pose": Pose( args[1] ); break;
+	case "binds": Binds( args[1], args[2] ); break;
+	case "picture": Picture( args[1], args.Skip( 2 ).ToArray() ); break;
+	case "uv": Uv( args[1], int.Parse( args[2] ), args[3] ); break;
+	case "headers": Headers( args.Skip( 1 ).ToArray() ); break;
+	case "tangents": Tangents( args.Skip( 1 ).ToArray() ); break;
+	case "dds": SaveDds( args[1], (TextureRole)int.Parse( args[2] ), args[3] ); break;
 	case "raw": Raw( args.Skip( 1 ).ToArray() ); break;
 	case "show": Show( args[1] ); break;
+	case "ds2": Ds2.Survey( args ); break;
+	case "ds2list": Ds2.List( args ); break;
+	case "ds2check": Ds2.Check( args ); break;
+	case "ds2names": Ds2Names.Make( args ); break;
+	case "ds2render": Ds2.RenderAll( args ); break;
+	case "ds2bind": Ds2.Bindings( args ); break;
+	case "ds2models": Ds2.Models( args ); break;
 	default: Console.WriteLine( "oodle [chunks per archive]" ); break;
 }
 
@@ -237,8 +250,10 @@ static void RenderAll( string[] args )
 {
 	using var files = Open();
 	var parts = new List<string>();
-	foreach ( var name in args.Skip( 3 ) )
+	foreach ( var word in args.Skip( 3 ) )
 	{
+		var bits = word.Split( (char)64 ); string name = bits[0]; // path@across,up,zoom looks closer
+		System.Numerics.Vector4? close = bits.Length > 1 && bits[1].Split( (char)44 ) is var c ? new( float.Parse( c[0] ), float.Parse( c[1] ), float.Parse( c[2] ), 0 ) : null;
 		var file = files.Open( name );
 		var root = file?.Objects.FirstOrDefault( o => o.Type.Name is "ArtPartsDataResource" ) ?? file?.Objects.FirstOrDefault( o => DecimaModelBuilder.Makes( o.Type.Name ) );
 		if ( root is null ) { Console.WriteLine( $"nothing in {name}" ); continue; }
@@ -246,12 +261,10 @@ static void RenderAll( string[] args )
 		Console.WriteLine( $"{name}: {model.Meshes.Count} meshes ({model.Meshes.Count( m => m.Hidden )} hidden), {model.Triangles} triangles, {model.Bones.Count} bones" );
 		foreach ( var problem in model.Problems.Take( 3 ) ) Console.WriteLine( "  " + problem );
 		string part = args[1] + "." + parts.Count;
-		Render.Model( files, model, part, yaw: float.Parse( args[2] ) );
+		Render.Model( files, model, part, yaw: float.Parse( args[2] ), close: close );
 		parts.Add( part + ".ppm" );
 	}
-	string script = Path.Combine( Path.GetTempPath(), "decima_sheet.py" );
-	File.WriteAllText( script, "import sys,os\nfrom PIL import Image\nf=sys.argv[2:]\ni=[Image.open(x) for x in f]\nn=min(4,len(i)); w=i[0].width\ns=Image.new('RGB',(w*n,w*((len(i)+n-1)//n)))\nfor k,x in enumerate(i): s.paste(x,(k%n*w,k//n*w))\ns.save(sys.argv[1])\n[os.remove(x) for x in f]\n" );
-	System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( "python", $"\"{script}\" \"{args[1]}\" " + string.Join( " ", parts.Select( p => $"\"{p}\"" ) ) ) { UseShellExecute = false } ).WaitForExit();
+	Sheet( args[1], parts );
 }
 static void Parts( string name )
 {
@@ -332,5 +345,124 @@ static void Raw( string[] names )
 			for ( int k = 0; k < v.Count; k += Math.Max( 1, v.Count / 4 ) )
 				Console.WriteLine( $"   vertex {v.Positions[k]:0.000} " + string.Join( " ", Enumerable.Range( 0, v.Sets * 4 ).Where( i => v.Weights[k * v.Sets * 4 + i] > 0 ).Select( i => $"{v.Bones[k * v.Sets * 4 + i]}={( (DecimaObject)skeleton.List( "Joints" )[Math.Min( skeleton.List( "Joints" ).Length - 1, v.Bones[k * v.Sets * 4 + i] )] ).String( "Name" )}*{v.Weights[k * v.Sets * 4 + i]:0.00}" ) ) );
 		}
+	}
+}
+// binds <path> <technique>: what each material of a file binds
+static void Binds( string name, string technique )
+{
+	using var files = Open();
+	var file = files.Open( name );
+	foreach ( var group in file.Objects.Where( o => o.Type.Name == "ShadingGroup" ).Take( 12 ) )
+	{
+		var effect = files.Follow( group, group.Link( "RenderEffect" ) );
+		foreach ( DecimaObject set in effect.List( "TechniqueSets" ).Take( 1 ) )
+			foreach ( DecimaObject t in set.List( "RenderTechniques" ) )
+			{
+				Console.WriteLine( $"{group.Id} type {group.Int( "MaterialType" )} technique {t.Int( "TechniqueType" )} state {t.Part( "RenderTechniqueState" ).Int( "PackedData" ):x}" );
+				if ( !technique.Split( ',' ).Contains( t.Int( "TechniqueType" ).ToString() ) ) continue;
+				foreach ( DecimaObject b in t.List( "TextureBindings" ) )
+				{
+					var x = files.Follow( effect, b.Link( "TextureResource" ) );
+					string packs = x?.Type.Name == "TextureSet" ? string.Join( " ", DecimaMaterial.Set( files, x, "" ).Select( u => $"{u.Role}{u.Use.Key[^2..]}{( u.Use.Channel >= 0 ? "." + "rgba"[u.Use.Channel] : "" )}" ).Distinct() ) : x?.Extra is TextureData d ? $"{d.Width}x{d.Height} f{d.Format} kind {d.Kind}" : "";
+					Console.WriteLine( $"   {b.Int( "BindingNameHash" ):x8} sampler {b.Int( "SamplerNameHash" ):x8} {(TextureRole)( b.Int( "PackedData" ) >> 2 & 15 ),-12} {b.Int( "PackedData" ) >> 6:x} {files.NameOf( x ?? group )} [{packs}]" );
+				}
+				foreach ( DecimaObject v in t.List( "VariableBindings" ) )
+					Console.WriteLine( $"   var {v.Int( "BindingNameHash" ):x8} {v.Int( "VariableIDHash" ):x8} type {v.Int( "VariableType" )}: {string.Join( " ", Enumerable.Range( 0, 4 ).Select( i => BitConverter.Int32BitsToSingle( (int)v.Int( "VariableData" + i ) ).ToString( "0.###" ) ) )}" );
+			}
+	}
+}
+// picture <out.png> <path>...: every picture of texture files, side by side
+static void Picture( string output, string[] names )
+{
+	using var files = Open();
+	var list = new List<string>();
+	foreach ( var name in names )
+		foreach ( var item in files.Open( name ).Objects.Where( o => o.Extra is TextureData ) )
+		{
+			var data = (TextureData)item.Extra;
+			Console.WriteLine( $"{name} {data.Width}x{data.Height} f{data.Format} srgb {data.ColorSpace} mips {data.Mips}, {data.OutsideMips} outside" );
+			if ( Dds.From( data, files.Read, 512 ) is not { } dds ) continue;
+			string file = Path.Combine( Path.GetTempPath(), $"decima_picture{list.Count}.dds" );
+			File.WriteAllBytes( file, dds );
+			list.Add( file );
+		}
+	string script = Path.Combine( Path.GetTempPath(), "decima_pictures.py" );
+	File.WriteAllText( script, "import sys\nfrom PIL import Image\ni=[Image.open(x).convert('RGBA').resize((384,384)) for x in sys.argv[2:]]\nn=len(i)\ns=Image.new('RGB',(384*n,768))\nfor k,x in enumerate(i):\n    s.paste(x.convert('RGB'),(k*384,0)); s.paste(x.split()[3].convert('RGB'),(k*384,384))\ns.save(sys.argv[1])\n" );
+	System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( "python", $"\"{script}\" \"{output}\" " + string.Join( " ", list.Select( p => $"\"{p}\"" ) ) ) { UseShellExecute = false } ).WaitForExit();
+}
+static void Uv( string name, int index, string output )
+{
+	using var files = Open();
+	var file = files.Open( name );
+	var model = DecimaModelBuilder.Build( files, file.Objects.FirstOrDefault( o => o.Type.Name is "ArtPartsDataResource" ) ?? file.Objects.First( o => DecimaModelBuilder.Makes( o.Type.Name ) ) );
+	var mesh = model.Meshes[index];
+	File.WriteAllBytes( output + ".dds", Dds.From( mesh.Material[TextureRole.Color].Data, files.Read, 1024 ) );
+	File.WriteAllLines( output + ".txt", mesh.Indices.Chunk( 3 ).Select( t => string.Join( " ", t.Select( i => $"{mesh.Uv[i].X:0.0000} {mesh.Uv[i].Y:0.0000}" ) ) ) );
+}
+static void Headers( string[] names )
+{
+	using var files = Open();
+	foreach ( var name in names )
+	{
+		var data = files.Read( name );
+		var file = files.Open( name );
+		Console.WriteLine( name );
+		for ( int at = 0; at + 12 <= data.Length; )
+		{
+			int size = BitConverter.ToInt32( data, at + 8 );
+			var type = files.Types.Find( BitConverter.ToUInt64( data, at ) );
+			if ( type?.Name is "Texture" ) Console.WriteLine( "  texture " + Convert.ToHexString( data, at + 12 + 16, 32 ) + " " + Convert.ToHexString( data, at + 12 + 48, 28 ) );
+			if ( type?.Name is "VertexArrayResource" ) Console.WriteLine( "  vertices " + Convert.ToHexString( data, at + 12 + 16, 60 ) );
+			at += 12 + size;
+		}
+		foreach ( var set in file.Objects.Where( o => o.Type.Name == "TextureSet" ) )
+			foreach ( DecimaObject e in set.List( "Entries" ) ) Console.WriteLine( "  entry " + Flat( e ) );
+	}
+}
+// tangents <path>...: whether tangents run along u, and cross( normal, tangent ) * w along v or against it
+static void Tangents( string[] names )
+{
+	using var files = Open();
+	foreach ( var name in names )
+	{
+		var file = files.Open( name );
+		var model = DecimaModelBuilder.Build( files, file.Objects.FirstOrDefault( o => o.Type.Name is "ArtPartsDataResource" ) ?? file.Objects.First( o => DecimaModelBuilder.Makes( o.Type.Name ) ) );
+		int along = 0, against = 0, down = 0, up = 0; var kinds = new SortedDictionary<string, int>();
+		foreach ( var m in model.Meshes )
+			for ( int i = 0; i + 2 < m.Indices.Length; i += 3 )
+			{
+				int a = m.Indices[i], b = m.Indices[i + 1], c = m.Indices[i + 2];
+				var (e1, e2) = (m.Positions[b] - m.Positions[a], m.Positions[c] - m.Positions[a]); var (d1, d2) = (m.Uv[b] - m.Uv[a], m.Uv[c] - m.Uv[a]);
+				float det = d1.X * d2.Y - d2.X * d1.Y;
+				if ( Math.Abs( det ) < 1e-9 ) continue;
+				var u = ( e1 * d2.Y - e2 * d1.Y ) / det; var v = ( e2 * d1.X - e1 * d2.X ) / det;
+				var t = new System.Numerics.Vector3( m.Tangents[a].X, m.Tangents[a].Y, m.Tangents[a].Z );
+				if ( System.Numerics.Vector3.Dot( u, t ) > 0 ) along++; else against++;
+				if ( System.Numerics.Vector3.Dot( v, System.Numerics.Vector3.Cross( m.Normals[a], t ) * m.Tangents[a].W ) > 0 ) down++; else up++;
+				var mark = ( System.Numerics.Vector3.Dot( v, System.Numerics.Vector3.Cross( m.Normals[a], t ) ) > 0 ? "right" : "left" ) + m.Tangents[a].W; kinds[mark] = kinds.GetValueOrDefault( mark ) + 1;
+			}
+		Console.WriteLine( $"{name}: tangent along u {along}, against {against}; second along v (down the picture) {down}, against {up}  {string.Join( " ", kinds.Select( k => k.Key + "=" + k.Value ) )}" );
+		foreach ( var v in file.Objects.Concat( model.Meshes.Count > 0 ? new DecimaObject[0] : new DecimaObject[0] ).Where( o => o.Extra is VertexArray ).Take( 3 ) )
+			Console.WriteLine( "  " + string.Join( " | ", ( (VertexArray)v.Extra ).Streams.Select( s => string.Join( " ", s.Elements.Select( e => $"use{e.Use}:storage{e.Storage}x{e.Slots}@{e.Offset}" ) ) ) ) );
+	}
+}
+// dds <file> <role> <folder>: the pictures of every texture set in the file for that role
+static void SaveDds( string name, TextureRole role, string folder )
+{
+	using var files = Open();
+	Directory.CreateDirectory( folder );
+	int n = 0;
+	foreach ( var set in files.Open( name ).Objects.Where( o => o.Type.Name == "TextureSet" ) )
+		foreach ( var (own, use) in DecimaMaterial.Set( files, set, name ) )
+			if ( own == role && Dds.From( use.Data, files.Read, 1024 ) is { } dds ) { File.WriteAllBytes( Path.Combine( folder, $"{n++}.dds" ), dds ); Console.WriteLine( $"{name} {role} format {use.Data.Format} channel {use.Channel} space {use.Data.ColorSpace}" ); }
+}
+
+partial class Program
+{
+	public static void Sheet( string output, List<string> parts )
+	{
+	string script = Path.Combine( Path.GetTempPath(), "decima_sheet.py" );
+	File.WriteAllText( script, "import sys,os\nfrom PIL import Image\nf=sys.argv[2:]\ni=[Image.open(x) for x in f]\nn=min(4,len(i)); w=i[0].width\ns=Image.new('RGB',(w*n,w*((len(i)+n-1)//n)))\nfor k,x in enumerate(i): s.paste(x,(k%n*w,k//n*w))\ns.save(sys.argv[1])\n[os.remove(x) for x in f]\n" );
+	System.Diagnostics.Process.Start( new System.Diagnostics.ProcessStartInfo( "python", $"\"{script}\" \"{output}\" " + string.Join( " ", parts.Select( p => $"\"{p}\"" ) ) ) { UseShellExecute = false } ).WaitForExit();
 	}
 }

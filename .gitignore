@@ -1,11 +1,40 @@
+# Clones of the tools the formats were learned from (see CREDITS.md)
 ref/
+
+# Build output. Code/Generated is NOT ignored: the mount can't be built without it
 build/
-obj/
 bin/
-*_c
-Code/Generated/
+obj/
+*.log
+
+# Made by s&box
 .sbox/
+*_c
+/Code/*.csproj
+/Code/Properties/
+Mounts/*/thumbs/
+
+# Editors
+.vs/
+.vscode/
+.idea/
 *.sln
 *.slnx
 *.user
-Mounts/*/thumbs/
+*.suo
+*.DotSettings.user
+
+# Python
+__pycache__/
+*.pyc
+
+# Game files and what the probe extracts from them: never commit these
+*.core
+*.core.stream
+*.dds
+*.ppm
+
+# Windows and macOS
+Thumbs.db
+Desktop.ini
+.DS_Store

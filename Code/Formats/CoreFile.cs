@@ -37,7 +37,7 @@ namespace DecimaEngine.Formats
 						file.Objects.Add( item );
 						file.ById[item.Id] = item;
 					}
-					catch ( Exception e ) when ( e is InvalidDataException or OverflowException or ArgumentException )
+					catch ( Exception e )
 					{
 						file.Problems.Add( $"{type.Name}: {e.Message}" );
 					}

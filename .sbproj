@@ -1,0 +1,21 @@
+{
+  "Title": "Decima Engine",
+  "Type": "mount",
+  "Org": "local",
+  "Ident": "decimaengine",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": null,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": [
+    "dsdc",
+    "ds2"
+  ],
+  "IsStandaloneOnly": false,
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox",
+    "StartupScene": "scenes/sandbox.scene"
+  }
+}

@@ -1,0 +1,84 @@
+using DecimaEngine.Formats;
+using DecimaEngine.Resource;
+
+namespace DecimaEngine.Mounts;
+
+/// <summary>
+/// Death Stranding Director's Cut. Opens the game's archives, takes the names of the files in them from the game's own
+/// list, and registers a model for every name that is one. Nothing else is read until a model is used, so mounting takes
+/// about a second.
+/// </summary>
+public sealed class DeathStrandingMount : DecimaMount
+{
+	const long AppId = 1850570;
+
+	public override string Ident => "dsdc";
+	public override string Title => "Death Stranding Director's Cut";
+	public override long? SteamAppId => AppId;
+	internal override string LogName => "Death Stranding mount";
+
+	BaseFileSystem fileSystem;
+	DsFiles files;
+	internal override IDecimaFiles Files => files;
+
+	protected override void Initialize( InitializeContext context )
+	{
+		if ( !context.IsAppInstalled( AppId ) ) return;
+		fileSystem = context.GetFileSystem( AppId );
+		IsInstalled = fileSystem is not null && fileSystem.FileExists( DsFiles.ArchivePath( "initial" ) );
+	}
+
+	protected override Task Mount( MountContext context )
+	{
+		Shutdown();
+		var timer = System.Diagnostics.Stopwatch.StartNew();
+		files = new DsFiles( path => fileSystem.FileExists( path ) ? fileSystem.OpenRead( path ) : null );
+
+		int people = 0, scenery = 0, parts = 0;
+		var taken = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var name in files.Names )
+		{
+			if ( Place( name, out bool part ) is not { } path || !files.Has( name ) || !taken.Add( path ) ) continue;
+			context.Add( ResourceType.Model, path, part ? new ModelLoader( name ) { Flags = ResourceFlags.DeveloperOnly } : new ModelLoader( name ) );
+			if ( part ) parts++;
+			else if ( name.StartsWith( "ds/artparts/" ) ) people++;
+			else scenery++;
+		}
+		Log.Info( $"{LogName}: {files.ArchiveCount} archives, {files.Count} files, {files.Names.Length} names in {timer.ElapsedMilliseconds} ms: "
+			+ $"{people} assembled models, {scenery} props and buildings, {parts} single parts" );
+		IsMounted = true;
+		return Task.CompletedTask;
+	}
+
+	protected override void Shutdown()
+	{
+		ForgetResources();
+		files?.Dispose();
+		files = null;
+	}
+
+	internal override DecimaObject FindRoot( string source ) => files.Open( source ) is { } file ? DecimaModelBuilder.Root( file.Objects ) : null;
+
+	/// <summary>Where a file's model goes in the mount, or null for a file that isn't one. The game's folders, less those that say nothing.</summary>
+	static string Place( string name, out bool part )
+	{
+		part = false;
+		if ( name.StartsWith( "ds/artparts/" ) )
+			return name.Contains( "/part_" ) ? "assembled/" + name.Substring( 12 ) : null;
+		if ( name.StartsWith( "levels/worlds/" ) )
+			return name.Contains( "/layers/geometry/" ) || name.Contains( "/layers/water/" ) ? name.Substring( 7 ) : null;
+		if ( !name.StartsWith( "ds/models/" ) ) return null;
+
+		string rest = name.Substring( 10 );
+		if ( rest.EndsWith( "_resource" ) )
+			return rest.Substring( 0, rest.Length - 9 ).Replace( "/components/", "/" ).Replace( "/base/", "/" );
+		if ( rest.EndsWith( "_lx" ) && rest.Contains( "/model/parts/" ) )
+		{
+			part = true;
+			return "parts/" + rest.Substring( 0, rest.Length - 3 ).Replace( "/core/", "/" ).Replace( "/model/parts/", "/" );
+		}
+		if ( rest.EndsWith( "/model/model" ) )
+			return rest.Substring( 0, rest.Length - 12 ).Replace( "/core/", "/" );
+		return null;
+	}
+}

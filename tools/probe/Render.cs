@@ -8,13 +8,14 @@ using DecimaEngine.Formats;
 /// <summary>Draws a model to a picture without s&box, to see that its geometry, skin and textures are right.</summary>
 static class Render
 {
-	public static void Model( IDecimaFiles files, DecimaModel model, string output, int size = 700, float yaw = 35, float pitch = 15, bool hidden = false )
+	static readonly bool Mirror = Environment.GetEnvironmentVariable( "MIRROR" ) == "1";
+	public static void Model( IDecimaFiles files, DecimaModel model, string output, int size = 700, float yaw = 35, float pitch = 15, bool hidden = false, Vector4? close = null )
 	{
 		string folder = Path.Combine( Path.GetTempPath(), "decima_probe" );
 		Directory.CreateDirectory( folder );
 		var pictures = new Dictionary<string, (int W, int H, byte[] Pixels)>();
 		var meshes = model.Meshes.Where( m => ( hidden || !m.Hidden ) && m.Material is not { Blended: true } ).ToList();
-		var wanted = meshes.Select( m => m.Material ).Where( m => m is not null ).SelectMany( m => new[] { m[TextureRole.Color], m.Cutout ? m[TextureRole.Alpha] : null, m[TextureRole.Normal] } ).Where( u => u is not null ).DistinctBy( u => u.Key ).ToList();
+		var wanted = meshes.Select( m => m.Material ).Where( m => m is not null ).SelectMany( m => new[] { m[TextureRole.Color], m.Cutout ? m[TextureRole.Alpha] : null, m[TextureRole.Normal], m.Strands } ).Where( u => u is not null ).DistinctBy( u => u.Key ).ToList();
 		var list = new List<string>();
 		foreach ( var use in wanted )
 		{
@@ -39,6 +40,7 @@ static class Render
 		foreach ( var set in points ) foreach ( var p in set ) { min = Vector3.Min( min, p ); max = Vector3.Max( max, p ); }
 		float scale = ( size - 20 ) / MathF.Max( max.Y - min.Y, max.Z - min.Z );
 		var middle = ( min + max ) / 2;
+		if ( close is { } c0 ) { middle = min + ( max - min ) * new Vector3( 0.5f, c0.X, c0.Y ); scale *= c0.Z; }
 		var depth = new float[size * size];
 		Array.Fill( depth, -1e9f );
 		var image = new byte[size * size * 3];
@@ -49,6 +51,7 @@ static class Render
 			var mesh = meshes[m];
 			(int W, int H, byte[] Pixels) Picture( TextureUse use ) => use is not null && pictures.TryGetValue( use.Key, out var p ) ? p : default;
 			var color = Picture( mesh.Material?[TextureRole.Color] );
+			var strands = Picture( mesh.Material?.Strands );
 			var normal = Picture( mesh.Material?[TextureRole.Normal] );
 			var alpha = mesh.Material is { Cutout: true } ? Picture( mesh.Material[TextureRole.Alpha] ) : default;
 			int grey = mesh.Material?[TextureRole.Color]?.Channel ?? -1;
@@ -72,6 +75,9 @@ static class Render
 						float z = a.Z * u + b.Z * v + c.Z * w;
 						if ( z <= depth[y * size + x] ) continue;
 						var uv = mesh.Uv[ia] * u + mesh.Uv[ib] * v + mesh.Uv[ic] * w;
+						var second = mesh.Uv2[ia] * u + mesh.Uv2[ib] * v + mesh.Uv2[ic] * w;
+						int Texel2( (int W, int H, byte[] Pixels) p ) => ( (int)( ( second.Y - MathF.Floor( second.Y ) ) * p.H ) % p.H * p.W + (int)( ( second.X - MathF.Floor( second.X ) ) * p.W ) % p.W ) * 4;
+						if ( Mirror ) uv = new Vector2( 1 - MathF.Abs( 1 - ( uv.X - 2 * MathF.Floor( uv.X / 2 ) ) ), 1 - MathF.Abs( 1 - ( uv.Y - 2 * MathF.Floor( uv.Y / 2 ) ) ) );
 						int Texel( (int W, int H, byte[] Pixels) p ) => ( (int)( ( uv.Y - MathF.Floor( uv.Y ) ) * p.H ) % p.H * p.W + (int)( ( uv.X - MathF.Floor( uv.X ) ) * p.W ) % p.W ) * 4;
 						if ( alpha.Pixels is not null && alpha.Pixels[Texel( alpha ) + channel] < 100 ) continue;
 						depth[y * size + x] = z;
@@ -90,7 +96,7 @@ static class Render
 						float lit = 0.35f + 0.75f * MathF.Max( 0, Vector3.Dot( n, light ) );
 						for ( int k = 0; k < 3; k++ )
 						{
-							float value = color.Pixels is null ? 170 : color.Pixels[Texel( color ) + ( grey >= 0 ? grey : k )];
+							float value = color.Pixels is null ? 170 : strands.Pixels is not null ? color.Pixels[Texel2( color ) + k] * ( 0.5f + strands.Pixels[Texel( strands ) + mesh.Material.Strands.Channel] / 255f ) : color.Pixels[Texel( color ) + ( grey >= 0 ? grey : k )];
 							image[( y * size + x ) * 3 + k] = (byte)Math.Clamp( value * lit, 0, 255 );
 						}
 					}

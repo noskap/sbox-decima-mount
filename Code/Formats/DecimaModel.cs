@@ -1,10 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Numerics;
 
 namespace DecimaEngine.Formats
 {
+	// Named one by one: s&box has types of the same names that would win otherwise
+	using Matrix4x4 = System.Numerics.Matrix4x4;
+	using Quaternion = System.Numerics.Quaternion;
+	using Vector2 = System.Numerics.Vector2;
+	using Vector3 = System.Numerics.Vector3;
+	using Vector4 = System.Numerics.Vector4;
+
 	/// <summary>What models are built from: the same for both games.</summary>
 	public interface IDecimaFiles
 	{
@@ -83,6 +89,16 @@ namespace DecimaEngine.Formats
 		public static bool Makes( string type ) => type is "StaticMeshResource" or "RegularSkinnedMeshResource" or "LodMeshResource" or "MultiMeshResource"
 			or "PrefabResource" or "ArtPartsDataResource" or "ArtPartsModelResource" or "ModelPartResource" or "SkinnedModelResource";
 
+		/// <summary>The object a file's model is made from, or null when it has none.</summary>
+		public static DecimaObject Root( IEnumerable<DecimaObject> objects )
+		{
+			DecimaObject first = null;
+			foreach ( var item in objects )
+				if ( item.Type.Name == "ArtPartsDataResource" ) return item;
+				else if ( first is null && Makes( item.Type.Name ) ) first = item;
+			return first;
+		}
+
 		void Add( DecimaObject item, Matrix4x4 place, bool hidden, string name )
 		{
 			if ( item is null || depth > 24 ) return;
@@ -94,7 +110,7 @@ namespace DecimaEngine.Formats
 					case "StaticMeshResource":
 					case "RegularSkinnedMeshResource":
 						try { AddMesh( item, place, hidden, name ); }
-						catch ( Exception e ) when ( e is System.IO.InvalidDataException or System.IO.FileNotFoundException or IndexOutOfRangeException or ArgumentException or OverflowException )
+						catch ( Exception e ) // a wrong length or place in the data shows up as any of several
 						{
 							model.Problems.Add( $"{item}: {e.Message}" );
 						}
@@ -163,6 +179,10 @@ namespace DecimaEngine.Formats
 							Add( files.Follow( item, item.Link( field ) ), place, hidden, field.Substring( 0, field.Length - 14 ).ToLowerInvariant() );
 						break;
 
+					case "ArtPartsCoverModelSettingResource":
+						Add( files.Follow( item, item.Link( "ModelResource" ) ), place, hidden, name );
+						break;
+
 					case "ArtPartsModelResource":
 						AddSkeleton( files.Follow( item, item.Link( "RepresentationSkeleton" ) ?? item.Link( "Skeleton" ) ), item );
 						foreach ( var link in item.List( "ExpandedModelPartResources" ) ) Add( files.Follow( item, link as Link ), place, hidden, name );
@@ -180,7 +200,10 @@ namespace DecimaEngine.Formats
 			var mesh = files.Follow( item, item.Link( "MeshResource" ) );
 			if ( item.Part( "LocalOffsetMatrix" ) is { } offset && Matrix( offset ) is var local && local.M44 != 0 && local.GetDeterminant() > 1e-6f ) place = local * place;
 			if ( item.String( "HelperNode" ) is { Length: > 0 } helper && bones.TryGetValue( helper, out int bone ) ) hangsOn = bone;
+			int before = model.Meshes.Count;
 			Add( mesh, place, hidden, mesh is null ? name : PartName( mesh, name ) );
+			if ( files.Second && model.Meshes.Skip( before ).Select( m => SetPart( m.Material?.SetName ) ).FirstOrDefault( n => n.Length > 0 ) is { } called )
+				for ( int i = before; i < model.Meshes.Count; i++ ) model.Meshes[i].Name = called;
 			hangsOn = -1;
 		}
 
@@ -196,6 +219,15 @@ namespace DecimaEngine.Formats
 			return path.Length > 0 ? path : otherwise;
 		}
 
+		/// <summary>The second game's parts have no names, but their textures do: "x/sam_glove_def_v00_clr.psd" makes "sam_glove".</summary>
+		static string SetPart( string path )
+		{
+			if ( string.IsNullOrEmpty( path ) || !path.StartsWith( "ds/models/" ) ) return "";
+			var words = path.Substring( path.LastIndexOf( '/' ) + 1 ).Split( '.' )[0].Split( '_' ).ToList();
+			while ( words.Count > 1 && ( words[^1] is "clr" or "alpha" or "nmt" or "nml" or "def" or "main" || words[^1].Length > 1 && words[^1][0] == 'v' && char.IsDigit( words[^1][1] ) ) ) words.RemoveAt( words.Count - 1 );
+			return string.Join( "_", words );
+		}
+
 		// ---- Bones
 
 		/// <summary>Adds a skeleton's bones that aren't there yet, standing as the lists of turns and shifts in <paramref name="pose"/> say.</summary>
@@ -206,23 +238,79 @@ namespace DecimaEngine.Formats
 			var turns = pose.List( "DefaultPoseRotations" );
 			var shifts = pose.List( "DefaultPoseTranslations" );
 			var bind = skeleton.List( "BindPose" );
+			var stands = files.Second ? EdgePose( skeleton["EdgeAnimSkeleton"] as byte[], joints.Length ) : null;
+			if ( files.Second && stands is null ) return;
 			var world = new Matrix4x4[joints.Length];
+			var bone = new int[joints.Length];
+			var first = Matrix4x4.Identity;
 			for ( int i = 0; i < joints.Length; i++ )
 			{
 				var joint = (DecimaObject)joints[i];
+				string name = joint.String( "Name" );
 				int parent = (short)joint.Int( "ParentIndex" );
+				if ( parent >= i ) parent = -1;
+				bool loose = parent < 0 && i > 0; // moved by physics ("_PBD"): it stands in the part's space, which its first bone carries
 				var local = Matrix4x4.Identity;
 				if ( i < turns.Length ) local = Matrix4x4.CreateFromQuaternion( Quaternion.Normalize( Turned( (DecimaObject)turns[i] ) ) );
 				if ( i < shifts.Length ) local.Translation = Vector( (DecimaObject)shifts[i] );
-				if ( turns.Length == 0 && shifts.Length == 0 )
+				if ( stands is not null ) local = stands[i];
+				else if ( turns.Length == 0 && shifts.Length == 0 )
 				{
 					if ( i >= bind.Length ) return; // no pose given: the meshes bring theirs
 					local = Joint( (DecimaObject)bind[i] );
 				}
-				world[i] = bones.TryGetValue( joint.String( "Name" ), out int known ) ? model.Bones[known].World : parent >= 0 && parent < i ? local * world[parent] : local;
-				string name = joint.String( "Name" );
-				if ( !bones.ContainsKey( name ) ) AddBone( name, ParentBone( joints, i ), world[i] );
+				if ( loose && Matrix4x4.Invert( first, out var back ) )
+				{
+					local *= back;
+					parent = 0;
+				}
+				if ( i == 0 ) first = local;
+				bone[i] = Known( name, parent < 0 ? null : world[parent], local.Translation, out string free, local );
+				world[i] = bone[i] >= 0 ? model.Bones[bone[i]].World : parent >= 0 ? local * world[parent] : local;
+				if ( bone[i] < 0 ) bone[i] = AddBone( free, parent < 0 ? -1 : bone[parent], world[i] );
 			}
+		}
+
+		/// <summary>The second game keeps how a skeleton stands in the animation system's own copy of it ("EdgeAnim").</summary>
+		static Matrix4x4[] EdgePose( byte[] data, int count )
+		{
+			if ( data is null || data.Length < 64 || BitConverter.ToUInt32( data, 0 ) != 0x45533036 || BitConverter.ToUInt16( data, 16 ) < count ) return null;
+			int at = BitConverter.ToInt32( data, 24 ) + 24;
+			if ( at < 0 || at + count * 48L > data.Length ) return null;
+			var result = new Matrix4x4[count];
+			for ( int i = 0; i < count; i++, at += 48 )
+			{
+				float F( int place ) => BitConverter.ToSingle( data, at + place * 4 );
+				result[i] = Matrix4x4.CreateFromQuaternion( Quaternion.Normalize( new Quaternion( F( 0 ), F( 1 ), F( 2 ), F( 3 ) ) ) );
+				result[i].Translation = new Vector3( F( 4 ), F( 5 ), F( 6 ) );
+			}
+			return result;
+		}
+
+		/// <summary>
+		/// The bone of that name, or -1 with a name for a new one. Parts reuse names: hair has "brow" bones of its own, nowhere
+		/// near the face's. So a bone only counts as known when it sits on its parent where this one does.
+		/// </summary>
+		int Known( string name, Matrix4x4? parent, Vector3 local, out string free, Matrix4x4? turned = null )
+		{
+			free = name;
+			if ( !bones.TryGetValue( name, out int found ) ) return -1;
+			if ( parent is not { } above || !Matrix4x4.Invert( above, out var under ) ) return found;
+			int best = -1;
+			float least = 0.02f;
+			for ( int copy = 2; ; copy++ )
+			{
+				float off = Vector3.Distance( Vector3.Transform( model.Bones[found].World.Translation, under ), local );
+				if ( off < least && ( turned is not { } turn || Alike( model.Bones[found].World * under, turn ) ) ) (best, least) = (found, off);
+				free = $"{name}~{copy}";
+				if ( !bones.TryGetValue( free, out found ) ) return best;
+			}
+		}
+		/// <summary>Whether two bones are turned the same way, give or take 15 degrees.</summary>
+		static bool Alike( Matrix4x4 a, Matrix4x4 b )
+		{
+			float trace = a.M11 * b.M11 + a.M12 * b.M12 + a.M13 * b.M13 + a.M21 * b.M21 + a.M22 * b.M22 + a.M23 * b.M23 + a.M31 * b.M31 + a.M32 * b.M32 + a.M33 * b.M33;
+			return ( trace - 1 ) / 2 > 0.966f;
 		}
 
 		int AddBone( string name, int parent, Matrix4x4 world )
@@ -261,20 +349,22 @@ namespace DecimaEngine.Formats
 			for ( int i = 0; i < joints.Length; i++ )
 			{
 				string name = ( (DecimaObject)joints[i] ).String( "Name" );
-				if ( !bones.TryGetValue( name, out bone[i] ) )
+				int parent = (short)( (DecimaObject)joints[i] ).Int( "ParentIndex" );
+				while ( parent >= 0 && parent < i && inverse[parent] is null ) parent = (short)( (DecimaObject)joints[parent] ).Int( "ParentIndex" );
+				if ( parent >= i ) parent = -1;
+				if ( parent < 0 && i > 0 && inverse[0] is not null ) parent = 0;
+				if ( inverse[i] is { } own && Matrix4x4.Invert( own, out var made ) )
 				{
-					// New here: it stands to its nearest known parent as it did when the mesh was made
-					int parent = (short)( (DecimaObject)joints[i] ).Int( "ParentIndex" );
-					int known = ParentBone( joints, i );
-					var world = known >= 0 ? model.Bones[known].World : Matrix4x4.Identity;
-					if ( inverse[i] is { } own && Matrix4x4.Invert( own, out var made ) )
-					{
-						while ( parent >= 0 && parent < joints.Length && inverse[parent] is null ) parent = (short)( (DecimaObject)joints[parent] ).Int( "ParentIndex" );
-						world = parent >= 0 && parent < i ? made * inverse[parent].Value * model.Bones[bone[parent]].World : made;
-					}
-					bone[i] = AddBone( name, known, world );
+					// It stands to its parent as it did when the mesh was made, unless a skeleton has said otherwise
+					var local = parent >= 0 ? made * inverse[parent].Value : made;
+					bone[i] = Known( name, parent >= 0 ? model.Bones[bone[parent]].World : null, local.Translation, out string free );
+					if ( bone[i] < 0 ) bone[i] = AddBone( free, parent >= 0 ? bone[parent] : ParentBone( joints, i ), parent >= 0 ? local * model.Bones[bone[parent]].World : made );
 				}
-				carry[i] = inverse[i] is { } bind ? bind * model.Bones[bone[i]].World : Matrix4x4.Identity;
+				else if ( !bones.TryGetValue( name, out bone[i] ) )
+				{
+					int known = ParentBone( joints, i );
+					bone[i] = AddBone( name, known, known >= 0 ? model.Bones[known].World : Matrix4x4.Identity );
+				}				carry[i] = inverse[i] is { } bind ? bind * model.Bones[bone[i]].World : Matrix4x4.Identity;
 			}
 			return (bone, carry);
 		}
@@ -465,6 +555,7 @@ namespace DecimaEngine.Formats
 		/// <summary>Turns everything to face x, and drops the bones nothing uses or hangs from.</summary>
 		void Finish()
 		{
+			Merge();
 			foreach ( var mesh in model.Meshes )
 				for ( int v = 0; v < mesh.Positions.Length; v++ )
 				{
@@ -503,6 +594,44 @@ namespace DecimaEngine.Formats
 					for ( int i = 0; i < mesh.Bones.Length; i++ ) mesh.Bones[i] = mesh.Weights[i] > 0 ? place[mesh.Bones[i]] : 0;
 			model.Bones.Clear();
 			model.Bones.AddRange( sorted );
+		}
+
+		/// <summary>Joins the meshes of one part that are drawn alike: a building repeats its pieces hundreds of times.</summary>
+		void Merge()
+		{
+			var groups = model.Meshes.GroupBy( m => (m.Material?.Key, m.Name, m.Hidden, m.Bones is null, m.Colors is null) ).ToList();
+			if ( groups.Count == model.Meshes.Count ) return;
+			var merged = new List<ModelMesh>();
+			foreach ( var group in groups )
+			{
+				var all = group.ToList();
+				if ( all.Count == 1 ) { merged.Add( all[0] ); continue; }
+				var mesh = new ModelMesh
+				{
+					Name = all[0].Name, Hidden = all[0].Hidden, Material = all[0].Material,
+					Positions = Join( all, m => m.Positions ), Normals = Join( all, m => m.Normals ), Tangents = Join( all, m => m.Tangents ),
+					Uv = Join( all, m => m.Uv ), Uv2 = Join( all, m => m.Uv2 ), Colors = Join( all, m => m.Colors ), Bones = Join( all, m => m.Bones ), Weights = Join( all, m => m.Weights ),
+					Indices = Join( all, m => m.Indices ),
+				};
+				int at = 0, first = 0;
+				foreach ( var part in all )
+				{
+					for ( int i = 0; i < part.Indices.Length; i++ ) mesh.Indices[at++] += first;
+					first += part.Positions.Length;
+				}
+				merged.Add( mesh );
+			}
+			model.Meshes.Clear();
+			model.Meshes.AddRange( merged );
+		}
+
+		static T[] Join<T>( List<ModelMesh> meshes, Func<ModelMesh, T[]> from )
+		{
+			if ( from( meshes[0] ) is null ) return null;
+			var result = new T[meshes.Sum( m => from( m ).Length )];
+			int at = 0;
+			foreach ( var mesh in meshes ) { var part = from( mesh ); part.CopyTo( result, at ); at += part.Length; }
+			return result;
 		}
 
 		/// <summary>As many bones as s&box can skin with.</summary>
@@ -610,6 +739,7 @@ namespace DecimaEngine.Formats
 				foreach ( var element in stream.Elements )
 					sets = Math.Max( sets, element.Use switch { 17 => 1, 19 => 2, 21 => 3, _ => 0 } );
 			result.Sets = sets;
+			int boneSlots = array.Streams.Sum( s => s.Elements.Where( e => e.Use is 17 or 19 or 21 ).Sum( e => e.Slots ) ), weightSlots = array.Streams.Sum( s => s.Elements.Where( e => e.Use is 16 or 18 or 20 ).Sum( e => e.Slots ) );
 			if ( sets > 0 ) { result.Bones = new int[count * sets * 4]; result.Weights = new float[count * sets * 4]; }
 			bool weighted = false;
 
@@ -640,7 +770,7 @@ namespace DecimaEngine.Formats
 						switch ( use )
 						{
 							case 0: result.Positions[v] = new Vector3( value.X, value.Y, value.Z ); break;
-							case 1: result.Tangents[v] = new Vector4( value.X, value.Y, value.Z, value.W < 0 ? -1 : 1 ); break;
+							case 1: result.Tangents[v] = new Vector4( value.X, value.Y, value.Z, value.W > 0.5f ? 1 : -1 ); break; // cross( normal, tangent ) * w runs down the picture
 							case 2: result.Tangents[v] = new Vector4( value.X, value.Y, value.Z, 1 ); break;
 							case 3: ( binormals ??= new Vector3[count] )[v] = new Vector3( value.X, value.Y, value.Z ); break;
 							case 4: result.Normals[v] = new Vector3( value.X, value.Y, value.Z ); break;
@@ -648,8 +778,8 @@ namespace DecimaEngine.Formats
 								( result.Colors ??= new uint[count] )[v] = (uint)Math.Clamp( value.X * 255 + 0.5f, 0, 255 ) | (uint)Math.Clamp( value.Y * 255 + 0.5f, 0, 255 ) << 8
 									| (uint)Math.Clamp( value.Z * 255 + 0.5f, 0, 255 ) << 16 | (uint)Math.Clamp( ( element.Slots > 3 ? value.W : 1 ) * 255 + 0.5f, 0, 255 ) << 24;
 								break;
-							case 6: result.Uv[v] = new Vector2( value.X, value.Y ); break;
-							case 7: result.Uv2[v] = new Vector2( value.X, value.Y ); uv2 = true; break;
+							case 6: result.Uv[v] = new Vector2( value.X, 1 - value.Y ); break; // counted from the bottom of the picture
+							case 7: result.Uv2[v] = new Vector2( value.X, 1 - value.Y ); uv2 = true; break;
 							case 16 or 18 or 20 when sets > 0:
 							{
 								int set = ( use - 16 ) / 2;
@@ -663,8 +793,15 @@ namespace DecimaEngine.Formats
 					}
 				}
 			}
-			if ( sets > 0 && !weighted )
-				for ( int v = 0; v < count; v++ ) result.Weights[v * sets * 4] = 1; // rigid: one bone each
+			// The first bone's weight is left out when there is one weight fewer than bones: it is what the others leave
+			if ( sets > 0 && ( !weighted || weightSlots < boneSlots ) )
+				for ( int v = 0; v < count; v++ )
+				{
+					int first = v * sets * 4;
+					float rest = 1;
+					for ( int k = sets * 4 - 1; k > 0; k-- ) rest -= result.Weights[first + k] = result.Weights[first + k - 1];
+					result.Weights[first] = Math.Max( 0, rest );
+				}
 			if ( !uv2 ) result.Uv2 = result.Uv;
 			if ( binormals is not null )
 				for ( int v = 0; v < count; v++ )
