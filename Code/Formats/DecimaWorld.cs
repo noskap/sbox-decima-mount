@@ -45,14 +45,13 @@ namespace DecimaEngine.Formats
 		public readonly List<string> Problems = new List<string>();
 
 		public const string Eastern = "_l000_area00";
+		public const string Central = "_l200_area02";
 
 		/// <summary>The prefabs a region places, so the mount can register them as models.</summary>
 		public static List<string> Prefabs( DsFiles files, string area )
 		{
 			var found = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
-			foreach ( var tile in TileNames( files, area ) )
-				foreach ( var layer in Layers )
-					Collect( files, $"{FolderOf( area )}/tiles/{tile}/layers/geometry/{layer}", found, null );
+			foreach ( var path in PlacementFiles( files, area ) ) Collect( files, path, found, null );
 			return found.OrderBy( n => n, StringComparer.OrdinalIgnoreCase ).ToList();
 		}
 
@@ -70,14 +69,35 @@ namespace DecimaEngine.Formats
 				{
 					world.Problems.Add( $"{tile}: {e.Message}" );
 				}
-				foreach ( var layer in Layers )
-					Collect( files, $"{world.Folder}/tiles/{tile}/layers/geometry/{layer}", null, world.Placements );
 				if ( WaterPath( world.Folder, tile ) is { } water && files.Has( water ) ) world.Water.Add( water );
 			}
+			foreach ( var path in PlacementFiles( files, area ) ) Collect( files, path, null, world.Placements );
 			return world;
 		}
 
-		static readonly string[] Layers = { "nature", "height_rocks", "manmade", "gimmick" };
+		/// <summary>Tile geometry and the region's environment file: buildings live in the latter, with their concrete.</summary>
+		static IEnumerable<string> PlacementFiles( DsFiles files, string area )
+		{
+			string folder = FolderOf( area );
+			foreach ( var tile in TileNames( files, area ) )
+			{
+				string prefix = $"{folder}/tiles/{tile}/layers/geometry/";
+				foreach ( var name in files.Names )
+					if ( name.StartsWith( prefix ) && files.Has( name ) && UseLayer( name.Substring( prefix.Length ) ) )
+						yield return name;
+			}
+			string env = folder + "/leveldata/gl_env";
+			foreach ( var name in files.Names )
+				if ( ( name == env || name.StartsWith( env + "/" ) ) && files.Has( name ) && !name.Contains( "/superlow/" ) && !name.Contains( "generated_content" ) )
+					yield return name;
+		}
+
+		static bool UseLayer( string layer )
+		{
+			if ( layer.Contains( '/' ) ) return false;
+			return layer is not ( "collision" or "nature_demo" or "nature_demo2" or "manmade_far" or "nature_baked_lods" or "far_gimmick" or "manmade_demo" or "manmade_decal" )
+				&& !layer.Contains( "game_data" ) && !layer.Contains( "gd_data" ) && !layer.EndsWith( "_gd" );
+		}
 
 		static string FolderOf( string area ) => "levels/worlds/" + area;
 

@@ -36,7 +36,8 @@ switch ( args.FirstOrDefault() )
 	case "names": Names( args.Skip( 1 ).ToArray() ); break;
 	case "types": Types( args.Skip( 1 ).ToArray() ); break;
 	case "ds1map": Ds1Map( args.Skip( 1 ).ToArray() ); break;
-	case "ds1world": Ds1World(); break;
+	case "ds1world": Ds1World( args ); break;
+	case "ds1find": Ds1Find( args.Skip( 1 ).ToArray() ); break;
 	default: Console.WriteLine( "oodle [chunks per archive]" ); break;
 }
 
@@ -659,12 +660,36 @@ static void Ds1Map( string[] args )
 	}
 }
 
-static void Ds1World()
+static void Ds1Find( string[] words )
+{
+	using var files = Open();
+	string area = words.Length > 0 ? words[0] : "_l000_area00";
+	string needle = words.Length > 1 ? words[1] : "buld";
+	var hits = new Dictionary<string, int>();
+	foreach ( var name in files.Names.Where( n => n.Contains( area ) && files.Has( n ) ).Distinct() )
+	{
+		CoreFile file;
+		try { file = files.Open( name ); }
+		catch { continue; }
+		if ( file is null ) continue;
+		int count = 0;
+		foreach ( var item in file.Objects )
+			if ( item.Type.Name == "PrefabInstance" && item.Link( "Prefab" )?.Path is { } path && path.Contains( needle, StringComparison.OrdinalIgnoreCase ) )
+				count++;
+		if ( count > 0 ) hits[name] = count;
+	}
+	Console.WriteLine( $"{hits.Values.Sum()} placements of '{needle}' in {hits.Count} files" );
+	foreach ( var pair in hits.OrderByDescending( p => p.Value ).Take( 30 ) )
+		Console.WriteLine( $"{pair.Value,6} {pair.Key}" );
+}
+
+static void Ds1World( string[] args )
 {
 	using var files = Open();
 	var timer = Stopwatch.StartNew();
-	var prefabs = DecimaWorld.Prefabs( files, DecimaWorld.Eastern );
-	var world = DecimaWorld.Read( files, DecimaWorld.Eastern, "Eastern Region" );
+	string area = args.Length > 1 ? args[1] : DecimaWorld.Eastern;
+	var prefabs = DecimaWorld.Prefabs( files, area );
+	var world = DecimaWorld.Read( files, area, area );
 	int missing = prefabs.Count( p => !files.Has( p ) && !files.Has( p + "_resource" ) );
 	Console.WriteLine( $"{world.Tiles.Count} tiles, {world.Placements.Count} placements, {prefabs.Count} prefabs, {missing} missing, {world.Water.Count} water, {timer.ElapsedMilliseconds} ms" );
 	foreach ( var problem in world.Problems.Take( 8 ) ) Console.WriteLine( "  " + problem );

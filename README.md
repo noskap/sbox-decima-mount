@@ -3,7 +3,7 @@
 Brings models from **Death Stranding Director's Cut** and **Death Stranding 2: On the Beach** into s&box, read at run
 time from your own installed Steam copies. No models, textures or other game files are included in this repository.
 
-> **Early version.** Models from both games load in s&box. The Eastern Region can be opened as a map.
+> **Early version.** Models from both games load in s&box. The Eastern and Central regions can be opened as maps.
 
 ## Features
 
@@ -17,7 +17,7 @@ time from your own installed Steam copies. No models, textures or other game fil
 | Body groups | Yes | Yes | Switch parts such as hoods, masks and gear on and off |
 | Collision | Yes | Yes | Approximate shapes made from the model; bullets hit the exact surface |
 | Original names | Yes | Partly | Death Stranding 2 doesn't store any. See the known problems |
-| Maps | Eastern Region | No | Ground, water, and the rocks, plants and buildings placed on it. Other regions are not in yet |
+| Maps | Eastern and Central | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. Other regions are not in yet |
 | Animations | No | No | Models stand in their rest pose |
 | Facial animation | No | No | |
 | Ragdolls | No | No | |
@@ -52,7 +52,7 @@ To update, get the latest version and run the installer again. To remove the mou
 |---|---|
 | `assembled/` | Whole characters, creatures, vehicles, weapons and items. Start here |
 | `building_blocks/`, `compound_blocks/`, `prefabs/` | Props, scenery and buildings |
-| `maps/eastern` | The Eastern Region, as a map |
+| `maps/eastern`, `maps/central` | The Eastern and Central regions, as maps |
 | `worlds/` | Pieces of level geometry (Death Stranding Director's Cut) |
 | `parts/` | Single parts of assembled models, for developers |
 | `unnamed/` | Models whose name couldn't be worked out (Death Stranding 2) |
@@ -71,7 +71,7 @@ In Death Stranding 2, several models often share a name and are numbered, the mo
 - **Fur** in Death Stranding 2 looks patchy, for example on the wallaby.
 - **Layered scenery** in Death Stranding Director's Cut uses only one of its layers, without tiling.
 - **Large textures** are limited to 2048 pixels a side.
-- **The Eastern Region** is ground, water and placed scenery. Water is drawn with the game's own meshes, which look pale here. Grass placed for cutscenes, weather, and the region's buildings' insides are left out.
+- **The maps** are ground, water and placed scenery. Water is drawn with the game's own meshes, which look pale here. The Central Region is the larger of the two: it takes a few minutes to open and a lot of memory. Grass placed for cutscenes, weather, and building interiors are left out.
 
 ## Development
 

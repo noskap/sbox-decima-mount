@@ -4,12 +4,12 @@ using DecimaEngine.Mounts;
 namespace DecimaEngine.Resource;
 
 /// <summary>
-/// The eastern region as an s&amp;box map: <c>mount://dsdc/maps/eastern.scene</c>. Ground from the tiles' height pictures,
-/// painted with the landscape pictures, and the rocks, plants and buildings the tiles place.
+/// A Death Stranding region as an s&amp;box map. Ground from the tiles' height pictures, painted with the landscape
+/// pictures, and the rocks, plants, concrete and buildings the region places.
 /// </summary>
-sealed class MapScene : SceneLoader<DeathStrandingMount>
+sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingMount>
 {
-	public override string Title => "Eastern Region";
+	public override string Title => title;
 
 	readonly List<Model> held = new();
 
@@ -18,7 +18,7 @@ sealed class MapScene : SceneLoader<DeathStrandingMount>
 	protected override void BuildScene()
 	{
 		var timer = System.Diagnostics.Stopwatch.StartNew();
-		var world = DecimaWorld.Read( Host.GameFiles, DecimaWorld.Eastern, Title );
+		var world = DecimaWorld.Read( Host.GameFiles, area, Title );
 		var root = new GameObject( true, Title ) { NetworkMode = NetworkMode.Never };
 
 		AddLight( root );
@@ -38,7 +38,6 @@ sealed class MapScene : SceneLoader<DeathStrandingMount>
 			var go = Child( props, path.Substring( path.LastIndexOf( '/' ) + 1 ) );
 			go.WorldTransform = ToEngine( item.Place );
 			go.AddComponent<ModelRenderer>().Model = model;
-			if ( model.Physics?.Parts?.Count > 0 ) go.AddComponent<ModelCollider>().Model = model;
 			placed++;
 		}
 
@@ -113,7 +112,7 @@ sealed class MapScene : SceneLoader<DeathStrandingMount>
 		mesh.CreateIndexBuffer( indices.Count, indices );
 		var bounds = BBox.FromPoints( points );
 		mesh.Bounds = bounds;
-		var model = Model.Builder.WithName( $"eastern/{tile.X}_{tile.Y}" ).AddMesh( mesh ).AddCollisionMesh( points, indices ).Create();
+		var model = Model.Builder.WithName( $"{area}/{tile.X}_{tile.Y}" ).AddMesh( mesh ).AddCollisionMesh( points, indices ).Create();
 		held.Add( model );
 
 		var go = Child( parent, $"Tile {tile.X},{tile.Y}" );
@@ -145,7 +144,7 @@ sealed class MapScene : SceneLoader<DeathStrandingMount>
 		System.Numerics.Vector3 at = new( 0, 0, 180 );
 		if ( world.Placements.Count > 0 )
 		{
-			var manmade = world.Placements.Where( p => p.Prefab.Contains( "/manmade/" ) || p.Prefab.Contains( "/building" ) ).ToList();
+			var manmade = world.Placements.Where( p => p.Prefab.Contains( "/building" ) || p.Prefab.Contains( "/manmade/" ) ).ToList();
 			var pick = manmade.Count > 0 ? manmade[manmade.Count / 2] : world.Placements[world.Placements.Count / 2];
 			at = new System.Numerics.Vector3( pick.Place.M41, pick.Place.M42, pick.Place.M43 );
 		}
@@ -180,10 +179,13 @@ sealed class MapScene : SceneLoader<DeathStrandingMount>
 }
 
 /// <summary>Lets the camera see across the region.</summary>
-public sealed class DecimaMapView : Component
+public sealed class DecimaMapView : Component, Component.ExecuteInEditor
 {
-	protected override void OnUpdate()
+	protected override void OnAwake() => Raise();
+	protected override void OnUpdate() => Raise();
+
+	void Raise()
 	{
-		if ( Scene.Camera is { } camera && camera.ZFar < 200000 ) camera.ZFar = 200000;
+		if ( Scene.Camera is { } camera && camera.ZFar < 500000 ) camera.ZFar = 500000;
 	}
 }

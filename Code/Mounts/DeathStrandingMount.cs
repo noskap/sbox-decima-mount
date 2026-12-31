@@ -46,17 +46,18 @@ public sealed class DeathStrandingMount : DecimaMount
 			else scenery++;
 		}
 		int maps = 0, extra = 0;
-		if ( taken.Add( "maps/eastern.scene" ) )
+		foreach ( var (id, area, title) in new[] { ("eastern", DecimaWorld.Eastern, "Eastern Region"), ("central", DecimaWorld.Central, "Central Region") } )
 		{
-			context.Add( ResourceType.Scene, "maps/eastern", new MapScene() );
-			maps = 1;
-		}
-		foreach ( var prefab in DecimaWorld.Prefabs( files, DecimaWorld.Eastern ) )
-		{
-			if ( ModelPath( prefab ) is not { } path || !taken.Add( path ) ) continue;
-			string source = files.Has( prefab + "_resource" ) ? prefab + "_resource" : prefab;
-			context.Add( ResourceType.Model, path, new ModelLoader( source ) );
-			extra++;
+			if ( !files.Has( $"levels/worlds/{area}/leveldata" ) || !taken.Add( $"maps/{id}.scene" ) ) continue;
+			context.Add( ResourceType.Scene, "maps/" + id, new MapScene( area, title ) );
+			maps++;
+			foreach ( var prefab in DecimaWorld.Prefabs( files, area ) )
+			{
+				if ( ModelPath( prefab ) is not { } path || !taken.Add( path ) ) continue;
+				string source = files.Has( prefab + "_resource" ) ? prefab + "_resource" : prefab;
+				context.Add( ResourceType.Model, path, new ModelLoader( source ) );
+				extra++;
+			}
 		}
 		Log.Info( $"{LogName}: {files.ArchiveCount} archives, {files.Count} files, {files.Names.Length} names in {timer.ElapsedMilliseconds} ms: "
 			+ $"{people} assembled models, {scenery} props and buildings, {parts} single parts, {maps} map, {extra} more for it" );
