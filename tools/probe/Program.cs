@@ -30,6 +30,9 @@ switch ( args.FirstOrDefault() )
 	case "ds2render": Ds2.RenderAll( args ); break;
 	case "ds2bind": Ds2.Bindings( args ); break;
 	case "ds2models": Ds2.Models( args ); break;
+	case "ds1swap": { using var f = Open(); Ds2.Swap( f, args[1] ); break; }
+	case "ds1types": { using var f = Open(); Ds2.Colours( f, args ); break; }
+	case "ds1bind": { using var f = Open(); Ds2.First( f, args ); break; }
 	default: Console.WriteLine( "oodle [chunks per archive]" ); break;
 }
 

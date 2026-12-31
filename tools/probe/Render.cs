@@ -15,7 +15,7 @@ static class Render
 		Directory.CreateDirectory( folder );
 		var pictures = new Dictionary<string, (int W, int H, byte[] Pixels)>();
 		var meshes = model.Meshes.Where( m => ( hidden || !m.Hidden ) && m.Material is not { Blended: true } ).ToList();
-		var wanted = meshes.Select( m => m.Material ).Where( m => m is not null ).SelectMany( m => new[] { m[TextureRole.Color], m.Cutout ? m[TextureRole.Alpha] : null, m[TextureRole.Normal], m.Strands } ).Where( u => u is not null ).DistinctBy( u => u.Key ).ToList();
+		var wanted = meshes.Select( m => m.Material ).Where( m => m is not null ).SelectMany( m => new[] { m[TextureRole.Color], m.Cutout ? m[TextureRole.Alpha] : null, m[TextureRole.Normal], m.Strands, m.Mask } ).Where( u => u is not null ).DistinctBy( u => u.Key ).ToList();
 		var list = new List<string>();
 		foreach ( var use in wanted )
 		{
@@ -94,9 +94,14 @@ static class Render
 						n = Vector3.TransformNormal( Vector3.Normalize( n ), view );
 						if ( area > 0 ) n = -n;
 						float lit = 0.35f + 0.75f * MathF.Max( 0, Vector3.Dot( n, light ) );
+						var mask = Picture( mesh.Material?.Mask );
+						float masked = mask.Pixels is null ? 0 : Math.Max( mask.Pixels[Texel( mask )], mask.Pixels[Texel( mask ) + 1] ) / 255f;
+						var swatch = mesh.Material?.Palette?.Data?.Data;
+						var tint = swatch is { Length: >= 3 } ? new Vector3( swatch[0], swatch[1], swatch[2] ) / 255f / 0.6f : Vector3.One;
 						for ( int k = 0; k < 3; k++ )
 						{
 							float value = color.Pixels is null ? 170 : strands.Pixels is not null ? color.Pixels[Texel2( color ) + k] * ( 0.5f + strands.Pixels[Texel( strands ) + mesh.Material.Strands.Channel] / 255f ) : color.Pixels[Texel( color ) + ( grey >= 0 ? grey : k )];
+							value *= 1 + ( tint[k] - 1 ) * masked;
 							image[( y * size + x ) * 3 + k] = (byte)Math.Clamp( value * lit, 0, 255 );
 						}
 					}

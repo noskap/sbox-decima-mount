@@ -264,7 +264,8 @@ DS1_WANTED = re.compile(
     r"|SkinnedMeshIndexedJointBindings|SkinnedMeshJointBindings|SkinnedMeshBoneBindings|Skeleton|SkeletonHelpers|ModelPartResource"
     r"|ArtPartsSubModelResource|ArtPartsSubModelWithChildrenResource|ArtPartsDataResource|ArtPartsCoverModelResource|ArtPartsCoverAndAnimResource"
     r"|ArtPartsExtraResource|ArtPartsSubModelExtraResource|ArtPartsVariationResource|SkinnedModelResource|BodyVariant|DSPlayerBodyVariant"
-    r"|PrefabResource|DSPrefabResource|PrefabInstance|ObjectCollection|PrefetchList|DestructibilityPart|DestructibilityPartStateResource|DataBufferResource)$"
+    r"|PrefabResource|DSPrefabResource|PrefabInstance|ObjectCollection|PrefetchList|DestructibilityPart|DestructibilityPartStateResource|DataBufferResource"
+    r"|DSRenderEffectSwapper|DSRenderEffectSwapperElement|DSUIUniformCustomizeResource|DSUIUniformCustomizeColorListResource)$"
 )
 
 

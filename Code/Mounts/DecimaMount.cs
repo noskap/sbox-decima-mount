@@ -57,6 +57,10 @@ public abstract class DecimaMount : BaseGameMount
 		material.Set( "g_flGlowScale", glow is null ? 0f : 2f );
 		material.Set( "g_flNormalGreen", -1f );
 		material.Set( "g_flAlphaTestReference", 0.5f );
+		// The game tints the pale suit texture from a palette. Row 0 is the default colour
+		var tint = surface.Palette is not null && surface.Mask is not null ? PaletteTint( surface.Palette.Data ) : Vector3.One;
+		material.Set( "g_tMask", Load( surface.Mask, problems ) ?? Flat( 0, 0, 0 ) );
+		material.Set( "g_vTint", tint );
 		lock ( gate ) return materials[surface.Key] = material;
 	}
 
@@ -90,6 +94,16 @@ public abstract class DecimaMount : BaseGameMount
 			problems.Add( $"a texture couldn't be read: {e.Message}" );
 		}
 		lock ( gate ) return textures[use.Key] = texture;
+	}
+
+	/// <summary>The first colour of the palette, as a multiplier. The palette's own pictures are plain RGBA.</summary>
+	Vector3 PaletteTint( TextureData palette )
+	{
+		var data = palette.Data;
+		if ( data is null || data.Length < 4 || palette.Format is not ( PixelFormat.Rgba8 or PixelFormat.Rgba8Unorm or PixelFormat.Bgra8 ) ) return Vector3.One;
+		return palette.Format == PixelFormat.Bgra8
+			? new Vector3( data[2], data[1], data[0] ) / 255f
+			: new Vector3( data[0], data[1], data[2] ) / 255f;
 	}
 
 	Texture Flat( byte r, byte g, byte b, byte a = 255 )

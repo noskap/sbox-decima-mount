@@ -221,4 +221,89 @@ static class Ds2
 		} );
 		Console.WriteLine( $"{done} models in {watch.ElapsedMilliseconds} ms, {triangles / 1e6:0.0} million triangles: {bad} with problems, {empty} empty, {bare} without a colour texture" );
 	}
+
+	/// <summary>Every shading group a DS1 model draws whose textures come from a set starting so: sambind path set technique...</summary>
+	public static void First( DsFiles files, string[] args )
+	{
+		var root = DecimaModelBuilder.Root( files.Open( args[1] ).Objects );
+		var seen = new HashSet<DecimaObject>();
+		var effects = new HashSet<string>();
+		var kinds = args.Skip( 3 ).Select( int.Parse ).ToHashSet();
+		void Walk( DecimaObject item, int depth )
+		{
+			if ( item is null || depth > 16 || !seen.Add( item ) ) return;
+			if ( item.Type.Name == "RenderEffectResource" )
+			{
+				var techniques = ( (DecimaObject)item.List( "TechniqueSets" )[0] ).List( "RenderTechniques" ).Cast<DecimaObject>().ToList();
+				if ( !techniques.Any( t => t.List( "TextureBindings" ).Any( b => files.Follow( item, ( (DecimaObject)b ).Link( "TextureResource" ) )?.Id.ToString().StartsWith( args[2] ) == true ) ) ) return;
+				if ( !effects.Add( item.Id.ToString() ) || effects.Count > 2 ) return;
+				Console.WriteLine( $"== {files.NameOf( item )} {item.Id}: techniques {string.Join( " ", techniques.Select( t => t.Int( "TechniqueType" ) ) )}" );
+				foreach ( var t in techniques.Where( t => kinds.Contains( (int)t.Int( "TechniqueType" ) ) ) )
+				{
+					Console.WriteLine( $" technique {t.Int( "TechniqueType" )} state {t.Part( "RenderTechniqueState" ).Int( "PackedData" ):x}" );
+					foreach ( DecimaObject b in t.List( "TextureBindings" ) )
+					{
+						var x = files.Follow( item, b.Link( "TextureResource" ) );
+						Console.WriteLine( $"   {(TextureRole)( b.Int( "PackedData" ) >> 2 & 15 ),-12} {b.Int( "PackedData" ) >> 6:x} {x?.Id.ToString()[..6]} {( x is null ? "" : files.NameOf( x ) )} {( x?.Type.Name == "TextureSet" ? string.Join( " ", DecimaMaterial.Set( files, x, "" ).Select( u => $"{u.Role}{u.Use.Key[^2..]}{( u.Use.Channel >= 0 ? "." + "rgba"[u.Use.Channel] : "" )}" ).Distinct() ) : x?.Extra is TextureData d ? $"{d.Width}x{d.Height} f{d.Format} k{d.Kind} c{d.ColorSpace}" : x?.Type.Name )}" );
+					}
+					foreach ( DecimaObject v in t.List( "VariableBindings" ) )
+						Console.WriteLine( $"   var {v.Int( "BindingNameHash" ):x8} id {v.Int( "VariableIDHash" ):x8} type {v.Int( "VariableType" )}: {string.Join( " ", Enumerable.Range( 0, 4 ).Select( i => BitConverter.Int32BitsToSingle( (int)v.Int( "VariableData" + i ) ).ToString( "0.####" ) ) )}" );
+				}
+				return;
+			}
+			if ( item.Type.Name is "Texture" or "TextureSet" ) return;
+			void Values( DecimaObject part ) { foreach ( var value in part.Values ) One( value ); }
+			void One( object value ) { if ( value is Link link ) Walk( files.Follow( item, link ), depth + 1 ); else if ( value is DecimaObject inner ) Values( inner ); else if ( value is object[] many ) foreach ( var one in many ) One( one ); }
+			Values( item );
+		}
+		Walk( root, 0 );
+	}
+
+	/// <summary>What DS1 objects of a type whose name has this in it say: ds1types path words...</summary>
+	public static void Colours( DsFiles files, string[] args )
+	{
+		foreach ( var name in files.Names.Where( n => n.Contains( args[1] ) ).DefaultIfEmpty( args[1] ).Take( 400 ) )
+			foreach ( var item in ( files.Open( name )?.Objects ?? new List<DecimaObject>() ).Where( o => args.Length < 3 || args.Skip( 2 ).Any( w => o.Type.Name.Contains( w ) ) ) )
+				Console.WriteLine( $"{name} {item.Type.Name}: {string.Join( ", ", item.Type.FieldNames.Zip( item.Values, ( f, v ) => $"{f}={( v is Link l ? l.Path + l.Id.ToString()[..6] : v is object[] a ? $"[{a.Length}: {string.Join( " ", a.Take( 3 ) )}]" : v is DecimaObject o ? "(" + string.Join( " ", o.Values ) + ")" : v )}" ) )}" );
+	}
+
+	public static void Swap( DsFiles files, string path )
+	{
+		var file = files.Open( path );
+		foreach ( var swap in file.Objects.Where( o => o.Type.Name == "DSRenderEffectSwapper" ) )
+		{
+			Console.WriteLine( "keys " + string.Join( " ", ( swap["HashKeys"] as int[] ?? Array.Empty<int>() ).Select( k => k.ToString( "x8" ) ) ) + " variations " + swap.Int( "NumVariation" ) );
+			foreach ( var link in swap.List( "SwapperElements" ) )
+			{
+				var element = files.Follow( swap, link as Link );
+				Console.WriteLine( "element " + element.Id + " keys " + element.List( "UUIDKeys" ).Length );
+				var values = element.List( "RenderEffectValues" );
+				for ( int i = 0; i < Math.Min( 2, values.Length ); i++ )
+				{
+					var row = values[i] as object[] ?? Array.Empty<object>();
+					Console.WriteLine( "  " + element.List( "UUIDKeys" )[i] + " -> " + row.Length + " effects" );
+					foreach ( var effectLink in row.Take( 3 ) )
+					{
+						var effect = files.Follow( element, effectLink as Link );
+						if ( effect is null ) { Console.WriteLine( "    missing" ); continue; }
+						var technique = ( (DecimaObject)effect.List( "TechniqueSets" )[0] ).List( "RenderTechniques" ).Cast<DecimaObject>().FirstOrDefault( t => t.Int( "TechniqueType" ) == 4 );
+						Console.WriteLine( "    effect " + effect.Id.ToString()[..8] + " " + files.NameOf( effect ) );
+						if ( technique is null ) continue;
+						foreach ( DecimaObject b in technique.List( "TextureBindings" ) )
+						{
+							var x = files.Follow( effect, b.Link( "TextureResource" ) );
+							string name = x is null ? "" : files.NameOf( x );
+							if ( name.Contains( "lut" ) || name.Contains( "cvar" ) || name.Contains( "suit" ) || ( b.Int( "PackedData" ) >> 2 & 15 ) == 0 && name.Contains( "textures/sam" ) )
+								Console.WriteLine( "      " + (TextureRole)( b.Int( "PackedData" ) >> 2 & 15 ) + " " + name );
+						}
+						foreach ( DecimaObject v in technique.List( "VariableBindings" ) )
+						{
+							float a = BitConverter.Int32BitsToSingle( (int)v.Int( "VariableData0" ) );
+							if ( a != 0 && a != 1 ) Console.WriteLine( $"      var {v.Int( "VariableIDHash" ):x8} {a:0.###}" );
+						}
+					}
+				}
+			}
+		}
+	}
 }

@@ -24,6 +24,7 @@ public struct Decima : ISurface
 	Texture2D Roughness;
 	Texture2D Reflectance;
 	Texture2D Strands;
+	Texture2D Mask;
 	[Srgb] Texture2D Glow;
 
 	float4 AlphaChannel = float4( 1, 0, 0, 0 );
@@ -35,6 +36,7 @@ public struct Decima : ISurface
 	float GlowScale = 0;
 	float NormalGreen = -1;
 	float AlphaTestReference = 0.5;
+	float3 Tint = float3( 1, 1, 1 );
 
 	float3 Reflected( SurfaceInput i )
 	{
@@ -47,6 +49,9 @@ public struct Decima : ISurface
 	{
 		float3 albedo = i.Sample( Color, SecondaryUv ? i.Uv2 : i.Uv ).rgb;
 		if ( SecondaryUv ) albedo *= 0.5 + dot( i.Sample( Strands, i.Uv ), StrandsChannel );
+		// Suit panels the game recolours: the mask's red and green mark them
+		float masked = max( i.Sample( Mask, i.Uv ).r, i.Sample( Mask, i.Uv ).g );
+		albedo *= lerp( float3( 1, 1, 1 ), Tint / 0.6, masked );
 
 		float3 normal = ComputeNormalFromRGTexture( i.Sample( Normal, i.Uv ).rg );
 		normal.y *= NormalGreen;

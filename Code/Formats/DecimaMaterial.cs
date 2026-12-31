@@ -35,6 +35,8 @@ namespace DecimaEngine.Formats
 		public string Key;
 		/// <summary>Hair: a grey picture of the strands on the first texture coordinates, its colours on the second.</summary>
 		public TextureUse Strands;
+		/// <summary>The suit's colour mask, and the palette the game tints it from. Null when it isn't recoloured.</summary>
+		public TextureUse Mask, Palette;
 
 		public TextureUse this[TextureRole role] => Textures.TryGetValue( role, out var use ) ? use : null;
 
@@ -69,6 +71,8 @@ namespace DecimaEngine.Formats
 					if ( item is null ) continue;
 					var role = (TextureRole)( binding.Int( "PackedData" ) >> 2 & 15 );
 					string name = files.NameOf( item );
+					if ( item.Extra is TextureData palette && name.Contains( "color_variation" ) )
+						result.Palette = new TextureUse { Key = item.Id.ToString(), Data = palette };
 					int score = Score( name, home );
 					if ( files.Second && item.Type.Name == "TextureSet" && name.Length == 0 && item.List( "Entries" ).Length > 8 ) continue; // stands in for a set that isn't given
 					if ( item.Type.Name == "TextureSet" )
@@ -104,8 +108,10 @@ namespace DecimaEngine.Formats
 				if ( !result.Textures.ContainsKey( TextureRole.Color ) && tint is not null )
 					result.Textures[TextureRole.Color] = new TextureUse { Key = tint.Id.ToString(), Data = (TextureData)tint.Extra };
 			}
-			// A clear film: the wet of an eye, the glass over a lamp
+			// A clear film: the wet of an eye, the glass over a lamp. Drawn solid it is a white shell
+			if ( result.Blended && result[TextureRole.Color] is null && result[TextureRole.Alpha] is null && result[TextureRole.Glow] is null ) result.Drawn = false;
 			if ( files.Second && result.Textures.Count == 0 && techniques.Any( t => Kind( t, files ) is 17 ) ) result.Drawn = false;
+			if ( result.Palette is not null ) result.Mask = result[TextureRole.Mask];
 			// What is cut out is cut by its own set's alpha: others are masks of frost, blood and holes
 			var color = result[TextureRole.Color];
 			if ( color is not null && uses.Where( u => u.Role == TextureRole.Alpha && SameSet( u.Use, color ) ).OrderByDescending( u => depth.Contains( u.Use.Key ) ).Select( u => u.Use ).FirstOrDefault() is { } own2 )
@@ -122,7 +128,7 @@ namespace DecimaEngine.Formats
 			}
 			result.Name = result[TextureRole.Color]?.Key ?? "";
 			result.Key = string.Join( ";", result.Textures.OrderBy( t => t.Key ).Select( t => $"{(int)t.Key}:{t.Value.Key}:{t.Value.Channel}" ) )
-				+ $";{result.Strands?.Key}{( result.Cutout ? "c" : "" )}{( result.TwoSided ? "t" : "" )}{( result.Decal ? "d" : result.Blended ? "b" : "" )}{( result.Glows ? "g" : "" )}";
+				+ $";{result.Strands?.Key};{result.Palette?.Key}{( result.Cutout ? "c" : "" )}{( result.TwoSided ? "t" : "" )}{( result.Decal ? "d" : result.Blended ? "b" : "" )}{( result.Glows ? "g" : "" )}";
 			return result;
 		}
 
