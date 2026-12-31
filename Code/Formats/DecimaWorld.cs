@@ -45,10 +45,14 @@ namespace DecimaEngine.Formats
 		public readonly List<string> Problems = new List<string>();
 
 		public const string Prologue = "_l000_area00";
+		public const string Eastern = "_l100_area01";
 		public const string Central = "_l200_area02";
+		public const string Western = "_l400_area04";
 		public const string Ww1 = "_l500_warrior01";
 		public const string Ww2 = "_l510_warrior02";
 		public const string Vietnam = "_l520_warrior03";
+		public const string Beach = "_l600_beach01";
+		public const string FiringRange = "_l700_frange01";
 
 		/// <summary>The prefabs a region places, so the mount can register them as models.</summary>
 		public static List<string> Prefabs( DsFiles files, string area )
@@ -129,14 +133,18 @@ namespace DecimaEngine.Formats
 		static WorldTile ReadTile( DsFiles files, string folder, string tile, int x, int y )
 		{
 			var height = TextureOf( files, $"{folder}/tiles/{tile}/worlddata/worlddata_height_terrain" );
-			if ( height?.Data is null || height.Format != PixelFormat.R16 ) return null;
+			if ( height?.Data is null || height.Format is not ( PixelFormat.R16 or PixelFormat.R32Float ) ) return null;
+			int stride = height.Format == PixelFormat.R32Float ? 4 : 2;
+			if ( height.Data.Length < height.Width * height.Height * stride ) return null;
 			var ground = new WorldTile { X = x, Y = y, Width = height.Width, Height = height.Height, Heights = new float[height.Width * height.Height] };
 			// The picture's first row is the tile's north edge; heights are stored as a share of 2048 m
 			for ( int row = 0; row < height.Height; row++ )
 				for ( int col = 0; col < height.Width; col++ )
 				{
-					int src = ( ( height.Height - 1 - row ) * height.Width + col ) * 2;
-					ground.Heights[row * height.Width + col] = BitConverter.ToUInt16( height.Data, src ) / 65535f * 2048f;
+					int src = ( ( height.Height - 1 - row ) * height.Width + col ) * stride;
+					ground.Heights[row * height.Width + col] = height.Format == PixelFormat.R32Float
+						? BitConverter.ToSingle( height.Data, src ) * 2048f
+						: BitConverter.ToUInt16( height.Data, src ) / 65535f * 2048f;
 				}
 			ground.Albedo = TextureOf( files, $"{folder}/tiles/{tile}/worlddata/worlddata_flattened_albedo" );
 			return ground;

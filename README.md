@@ -3,7 +3,7 @@
 Brings models from **Death Stranding Director's Cut** and **Death Stranding 2: On the Beach** into s&box, read at run
 time from your own installed Steam copies. No models, textures or other game files are included in this repository.
 
-> **Early version.** Models from both games load in s&box. The Prologue, Central Region, and the three war nightmares can be opened as maps.
+> **Early version.** Models from both games load in s&box. The Prologue, Eastern, Central and Western regions, the three war nightmares, the Beach and the firing range can be opened as maps.
 
 ## Features
 
@@ -17,7 +17,7 @@ time from your own installed Steam copies. No models, textures or other game fil
 | Body groups | Yes | Yes | Switch parts such as hoods, masks and gear on and off |
 | Collision | Yes | Yes | Approximate shapes made from the model; bullets hit the exact surface |
 | Original names | Yes | Partly | Death Stranding 2 doesn't store any. See the known problems |
-| Maps | Prologue, Central, WW1, WW2 and Vietnam | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The Central Region is experimental. The Eastern Region and the other regions are not in yet |
+| Maps | Prologue, Eastern, Central, Western, WW1, WW2, Vietnam, the Beach and the firing range | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The Central Region is experimental. The edge of the map is not in yet |
 | Animations | No | No | Models stand in their rest pose |
 | Facial animation | No | No | |
 | Ragdolls | Yes | Yes | Fitted to the skeleton and skin. Spawn a character or creature and it falls as a ragdoll |
@@ -52,13 +52,31 @@ To update, get the latest version and run the installer again. To remove the mou
 |---|---|
 | `assembled/` | Whole characters, creatures, vehicles, weapons and items. Start here |
 | `building_blocks/`, `compound_blocks/`, `prefabs/` | Props, scenery and buildings |
-| `maps/prologue`, `maps/central`, `maps/ww1`, `maps/ww2`, `maps/vietnam` | The prologue landscape, the Central Region, and Cliff's three war nightmares, as maps. The Central Region is experimental: see the warnings below |
+| `maps/prologue`, `maps/eastern`, `maps/central`, `maps/western`, `maps/ww1`, `maps/ww2`, `maps/vietnam`, `maps/beach`, `maps/firingrange` | The prologue landscape, the Eastern, Central and Western regions, Cliff's three war nightmares, the Beach and the Director's Cut firing range, as maps. The Central Region is experimental: see the warnings below |
 | `worlds/` | Pieces of level geometry (Death Stranding Director's Cut) |
 | `parts/` | Single parts of assembled models, for developers |
 | `unnamed/` | Models whose name couldn't be worked out (Death Stranding 2) |
 
 In Death Stranding 2, several models often share a name and are numbered, the most detailed first. So
 `assembled/characters/sam_sam/01` is Sam in full gear, and high numbers are often a single piece of clothing.
+
+## Names that don't match the files
+
+Death Stranding Director's Cut keeps some old or shortened names. These are the ones that are easy to misread.
+
+| Name in the files | What it actually is |
+|---|---|
+| `_l000_area00` | The prologue landscape, not the Eastern Region |
+| `_l100_area01` | The Eastern Region |
+| `_l200_area02` | The Central Region |
+| `_l400_area04` | The Western Region. There is no `_l300_area03` world |
+| `ut_ui_map_icon_area03` | The Western Region's map icon. The Western map button uses this texture |
+| `ut_ui_map_icon_area04terminal` | A terminal marker, not the Western Region icon |
+| `_l500_warrior01`, `_l510_warrior02`, `_l520_warrior03` | The WW1, WW2 and Vietnam nightmares |
+| `wwo`, `wwt`, `wvt`, `wwa` | Soldier models: WW1, WW2, Vietnam, and the Afghan soldier. These are not the map folders |
+| `_l600_beach01` | The Beach, including the ending scenes |
+| `_l700_frange01` | The Director's Cut firing range |
+| `_grfg_` | The green figure collectibles |
 
 ## Known problems
 

@@ -696,8 +696,8 @@ static void Ds1World( string[] args )
 	foreach ( var problem in world.Problems.Take( 8 ) ) Console.WriteLine( "  " + problem );
 	if ( world.Tiles.Count > 0 )
 	{
-		var tile = world.Tiles.First( t => t.X == 0 && t.Y == 0 );
-		Console.WriteLine( $"tile 0,0 height {tile.HeightAt( 0.5f, 0.5f ):0.0} m, albedo {tile.Albedo?.Width}x{tile.Albedo?.Height}" );
+		var tile = world.Tiles.FirstOrDefault( t => t.X == 0 && t.Y == 0 ) ?? world.Tiles[0];
+		Console.WriteLine( $"tile {tile.X},{tile.Y} height {tile.HeightAt( 0.5f, 0.5f ):0.0} m, albedo {tile.Albedo?.Width}x{tile.Albedo?.Height}" );
 	}
 }
 

@@ -119,7 +119,7 @@ namespace DecimaEngine.Formats
 
 	public static class PixelFormat
 	{
-		public const int Rgba8 = 12, Bgra8 = 13, RgbaFloat16 = 19, Rgba8Unorm = 29, Rg8 = 30, R8 = 31, R16 = 28, Bc1 = 66, Bc2 = 67, Bc3 = 68, Bc4 = 69, Bc4S = 70, Bc5 = 71, Bc5S = 72, Bc6U = 73, Bc6S = 74, Bc7 = 75;
+		public const int Rgba8 = 12, Bgra8 = 13, R32Float = 18, RgbaFloat16 = 19, Rgba8Unorm = 29, Rg8 = 30, R8 = 31, R16 = 28, Bc1 = 66, Bc2 = 67, Bc3 = 68, Bc4 = 69, Bc4S = 70, Bc5 = 71, Bc5S = 72, Bc6U = 73, Bc6S = 74, Bc7 = 75;
 
 		/// <summary>Bytes of a block of 4 by 4 pixels, or 0 for a format without blocks.</summary>
 		public static int BlockBytes( int format ) => format switch { Bc1 or Bc4 or Bc4S => 8, Bc2 or Bc3 or Bc5 or Bc5S or Bc6U or Bc6S or Bc7 => 16, _ => 0 };
