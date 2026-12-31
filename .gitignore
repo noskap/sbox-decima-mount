@@ -1,0 +1,11 @@
+ref/
+build/
+obj/
+bin/
+*_c
+Code/Generated/
+.sbox/
+*.sln
+*.slnx
+*.user
+Mounts/*/thumbs/
