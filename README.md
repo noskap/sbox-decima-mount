@@ -1,0 +1,94 @@
+# Decima Engine mount for s&box
+
+Brings models from **Death Stranding Director's Cut** and **Death Stranding 2: On the Beach** into s&box, read at run
+time from your own installed Steam copies. No models, textures or other game files are included in this repository.
+
+> **Early version.** Models from both games load without errors in s&box's own code, in a test without a window. How they
+> look in s&box itself (lighting, glow, hair, decals) hasn't been checked yet.
+
+## Features
+
+| Feature | Death Stranding DC | Death Stranding 2 | Notes |
+|---|---|---|---|
+| Characters and creatures | Yes | Yes | Assembled from their parts, as in the game |
+| Vehicles, weapons and items | Yes | Yes | As models only: they can't be driven or fired |
+| Props and buildings | Yes | Yes | |
+| Textures and materials | Partly | Partly | Colour, normal, roughness, reflectance, occlusion, cut-outs and glow. See the known problems |
+| Skeletons and skinning | Yes | Yes | Up to 255 bones; the least used ones are merged into their parents |
+| Body groups | Yes | Yes | Switch parts such as hoods, masks and gear on and off |
+| Collision | Yes | Yes | Approximate shapes made from the model; bullets hit the exact surface |
+| Original names | Yes | Partly | Death Stranding 2 doesn't store any. See the known problems |
+| Maps | No | No | Many of the pieces they are built from are there as single models |
+| Animations | No | No | Models stand in their rest pose |
+| Facial animation | No | No | |
+| Ragdolls | No | No | |
+| Sounds and music | No | No | |
+| Outfit and colour variations | No | No | Only what is built into each model |
+| Particles and effects | No | No | |
+| Playable characters, NPCs, working weapons and vehicles | No | No | |
+
+About 16,900 models are listed for Death Stranding Director's Cut and 30,100 for Death Stranding 2.
+
+## Install
+
+You need Windows, s&box, and at least one of the games, all installed through Steam. They can be in different Steam
+libraries.
+
+1. Download or clone this repository.
+2. Close s&box, then double-click `install.bat`.
+3. Start s&box and enable the Death Stranding mounts.
+
+The installer builds the mount with s&box's own compiler and copies it to `<s&box>\mounts\DecimaEngine`. If it can't find
+s&box, tell it where to look:
+
+```powershell
+.\install.bat -SboxDir "D:\SteamLibrary\steamapps\common\sbox"
+```
+
+To update, get the latest version and run the installer again. To remove the mount, run `.\install.bat -Uninstall`.
+
+## Finding models
+
+| Folder | Holds |
+|---|---|
+| `assembled/` | Whole characters, creatures, vehicles, weapons and items. Start here |
+| `building_blocks/`, `compound_blocks/`, `prefabs/` | Props, scenery and buildings |
+| `worlds/` | Pieces of level geometry (Death Stranding Director's Cut) |
+| `parts/` | Single parts of assembled models, for developers |
+| `unnamed/` | Models whose name couldn't be worked out (Death Stranding 2) |
+
+In Death Stranding 2, several models often share a name and are numbered, the most detailed first. So
+`assembled/characters/sam_sam/01` is Sam in full gear, and high numbers are often a single piece of clothing.
+
+## Known problems
+
+- **Death Stranding 2 names** are worked out from the paths of the textures each model uses. About 11,000 of the 30,100
+  couldn't be named that way.
+- **Game updates** to Death Stranding 2 can make names wrong or models go missing. The mount logs a warning when the game
+  isn't the version the list was made from (1.10.89.0).
+- **Empty or untextured models:** about 1,600 Death Stranding 2 models have nothing in them that can be drawn, and about
+  2,600 have no colour texture.
+- **Fur** in Death Stranding 2 looks patchy, for example on the wallaby.
+- **Layered scenery** in Death Stranding Director's Cut uses only one of its layers, without tiling.
+- **Large textures** are limited to 2048 pixels a side.
+
+## Development
+
+| Path | What it is |
+|---|---|
+| `Code/Formats` | Readers for the games' files, and the code that puts models together. Doesn't depend on s&box |
+| `Code/Mounts`, `Code/Resource` | The two mounts, and the s&box model loader |
+| `Code/Generated` | The type tables of both games and the Death Stranding 2 name list. Needed to build |
+| `Assets/shaders` | The surface shader |
+| `tools/make_types.py` | Remakes the type tables. Needs Decima Workshop and Odradek cloned into `ref/` |
+| `tools/probe` | Inspects, checks and renders models without s&box. `ds2names` remakes the name list |
+| `tools/hosttest` | Loads the installed mount in s&box's test host, without a window |
+
+The probe and the host test have the games' folders written into their source, so change those to yours first.
+
+## Licence and credits
+
+GPL-3.0, see [LICENSE](LICENSE). This builds on the work of Decima Workshop, Odradek, ooz and sbox-mgsv-mount:
+[CREDITS.md](CREDITS.md) says who made them and what each was used for.
+
+This is a fan project. It has no connection to the owners or makers of the games.
