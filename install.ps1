@@ -36,6 +36,9 @@ function Steam-Libraries {
 	$libraries | Select-Object -Unique
 }
 
+if ($SboxDir -and -not (Test-Path -LiteralPath (Join-Path $SboxDir 'bin/managed/ProjectBuild.dll'))) {
+	throw "There is no s&box in '$SboxDir'. Leave out -SboxDir (and the SBOX_DIR variable) to have your Steam libraries searched for it."
+}
 if (-not $SboxDir) {
 	foreach ($library in Steam-Libraries) {
 		$candidate = Join-Path $library 'steamapps/common/sbox'

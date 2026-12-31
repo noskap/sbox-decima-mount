@@ -38,11 +38,11 @@ libraries.
 2. Close s&box, then double-click `install.bat`.
 3. Start s&box and enable the Death Stranding mounts.
 
-The installer builds the mount with s&box's own compiler and copies it to `<s&box>\mounts\DecimaEngine`. If it can't find
-s&box, tell it where to look:
+The installer finds s&box in your Steam libraries by itself, builds the mount with s&box's own compiler and copies it to
+`<s&box>\mounts\DecimaEngine`. Only if it says it can't find s&box, tell it where yours is:
 
 ```powershell
-.\install.bat -SboxDir "D:\SteamLibrary\steamapps\common\sbox"
+.\install.bat -SboxDir "<your Steam library>\steamapps\common\sbox"
 ```
 
 To update, get the latest version and run the installer again. To remove the mount, run `.\install.bat -Uninstall`.
