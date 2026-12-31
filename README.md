@@ -17,7 +17,7 @@ time from your own installed Steam copies. No models, textures or other game fil
 | Body groups | Yes | Yes | Switch parts such as hoods, masks and gear on and off |
 | Collision | Yes | Yes | Approximate shapes made from the model; bullets hit the exact surface |
 | Original names | Yes | Partly | Death Stranding 2 doesn't store any. See the known problems |
-| Maps | Prologue and Central | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The Eastern Region and the other regions are not in yet |
+| Maps | Prologue and Central | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The Central Region is experimental. The Eastern Region and the other regions are not in yet |
 | Animations | No | No | Models stand in their rest pose |
 | Facial animation | No | No | |
 | Ragdolls | No | No | |
@@ -52,7 +52,7 @@ To update, get the latest version and run the installer again. To remove the mou
 |---|---|
 | `assembled/` | Whole characters, creatures, vehicles, weapons and items. Start here |
 | `building_blocks/`, `compound_blocks/`, `prefabs/` | Props, scenery and buildings |
-| `maps/prologue`, `maps/central` | The prologue landscape and the Central Region, as maps |
+| `maps/prologue`, `maps/central` | The prologue landscape and the Central Region, as maps. The Central Region is experimental: see the warnings below |
 | `worlds/` | Pieces of level geometry (Death Stranding Director's Cut) |
 | `parts/` | Single parts of assembled models, for developers |
 | `unnamed/` | Models whose name couldn't be worked out (Death Stranding 2) |
@@ -71,7 +71,8 @@ In Death Stranding 2, several models often share a name and are numbered, the mo
 - **Fur** in Death Stranding 2 looks patchy, for example on the wallaby.
 - **Layered scenery** in Death Stranding Director's Cut uses only one of its layers, without tiling.
 - **Large textures** are limited to 2048 pixels a side.
-- **The maps** are ground, water and placed scenery. Water is drawn with the game's own meshes, which look pale here. The Central Region is the larger of the two: it takes a few minutes to open and a lot of memory. Grass placed for cutscenes, weather, and building interiors are left out.
+- **The maps** are ground, water and placed scenery. Water is drawn with the game's own meshes, which look pale here. Grass placed for cutscenes, weather, and building interiors are left out.
+- **The Central Region is experimental.** Treat it as such. It takes a few minutes to open, needs at least 20 GB of RAM, and runs at about 5 to 15 FPS.
 
 ## Development
 
