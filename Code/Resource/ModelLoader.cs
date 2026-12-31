@@ -99,7 +99,9 @@ internal sealed class ModelLoader( string source ) : ResourceLoader<DecimaMount>
 			else builder.AddMesh( made, parts[part].Group, mesh.Hidden ? 1 : 0 );
 		}
 
-		AddPhysics( builder, model );
+		var ragdoll = DecimaRagdoll.Build( model );
+		if ( ragdoll.Bodies.Count > 1 ) AddRagdoll( builder, model, ragdoll );
+		else AddPhysics( builder, model );
 		var result = builder.Create();
 		foreach ( var problem in problems.Distinct().Take( 8 ) ) Log.Warning( $"{Host.LogName}: {source}: {problem}" );
 		if ( timer.ElapsedMilliseconds > SlowMs )
@@ -250,6 +252,67 @@ internal sealed class ModelLoader( string source ) : ResourceLoader<DecimaMount>
 	{
 		for ( int i = 0; i < hull.Length; i++ )
 			if ( Vector3.Dot( point, Ways[i] ) > Vector3.Dot( hull[i], Ways[i] ) ) hull[i] = point;
+	}
+
+	/// <summary>
+	/// Jointed bodies on the main bones, so the model can spawn as a ragdoll. Bullets still hit the drawn surface.
+	/// </summary>
+	static void AddRagdoll( ModelBuilder builder, DecimaModel model, DecimaRagdoll ragdoll )
+	{
+		var surface = Surface.FindByName( "flesh" );
+		foreach ( var body in ragdoll.Bodies )
+		{
+			var bone = model.Bones[body.Bone];
+			System.Numerics.Matrix4x4.Decompose( bone.World, out _, out var turn, out var at );
+			var bind = new Transform( ToEngine( at ), new Rotation( turn.X, turn.Y, turn.Z, turn.W ) );
+			var physics = builder.AddBody( body.Mass, surface, bone.Name ).SetBindPose( bind );
+			var a = bind.PointToLocal( ToEngine( at + body.A ) );
+			var b = bind.PointToLocal( ToEngine( at + body.B ) );
+			float radius = body.Radius * Scale;
+			if ( a.Distance( b ) < 0.01f ) physics.AddSphere( new Sphere( a, radius ) );
+			else physics.AddCapsule( new Capsule( a, b, radius ) );
+		}
+
+		for ( int i = 0; i < ragdoll.Bodies.Count; i++ )
+		{
+			var body = ragdoll.Bodies[i];
+			if ( body.Parent < 0 ) continue;
+			var childBone = model.Bones[body.Bone];
+			var parentBone = model.Bones[ragdoll.Bodies[body.Parent].Bone];
+			System.Numerics.Matrix4x4.Decompose( childBone.World, out _, out var childTurn, out var childAt );
+			System.Numerics.Matrix4x4.Decompose( parentBone.World, out _, out var parentTurn, out var parentAt );
+			var child = new Transform( ToEngine( childAt ), new Rotation( childTurn.X, childTurn.Y, childTurn.Z, childTurn.W ) );
+			var parent = new Transform( ToEngine( parentAt ), new Rotation( parentTurn.X, parentTurn.Y, parentTurn.Z, parentTurn.W ) );
+			// The joint sits at the child bone. Its frame is in each body's space, which follows the bone's rest turn.
+			var world = new Transform( child.Position, JointRotation( ToEngine( body.JointAxis ) ) );
+			builder.AddBallJoint( i, body.Parent, child.ToLocal( world ), parent.ToLocal( world ), false )
+				.WithSwingLimit( body.Swing ).WithTwistLimit( body.TwistMin, body.TwistMax );
+		}
+
+		var points = new List<Vector3>();
+		var triangles = new List<int>();
+		foreach ( var mesh in model.Meshes )
+		{
+			if ( mesh.Hidden || mesh.Material is { Decal: true } ) continue;
+			int first = points.Count;
+			foreach ( var position in mesh.Positions ) points.Add( ToEngine( position ) );
+			for ( int i = 0; i < mesh.Indices.Length; i++ ) triangles.Add( first + mesh.Indices[i] );
+		}
+		if ( points.Count > 0 ) builder.AddTraceMesh( points, triangles );
+		builder.WithSurface( "flesh" );
+		if ( ragdoll.TotalMass > 0 ) builder.WithMass( ragdoll.TotalMass );
+	}
+
+	static Rotation JointRotation( Vector3 axis )
+	{
+		if ( axis.LengthSquared < 1e-8f ) return Rotation.Identity;
+		axis = axis.Normal;
+		float along = Vector3.Dot( Vector3.Up, axis );
+		if ( along > 0.9999f ) return Rotation.Identity;
+		if ( along < -0.9999f ) return Rotation.FromAxis( Vector3.Forward, 180f );
+		var rotation = Rotation.FromToRotation( Vector3.Up, axis );
+		bool finite = float.IsFinite( rotation.x ) && float.IsFinite( rotation.y ) && float.IsFinite( rotation.z ) && float.IsFinite( rotation.w );
+		return finite ? rotation.Normal : Rotation.Identity;
 	}
 
 	static Vector3 ToEngine( System.Numerics.Vector3 v ) => new( v.X * Scale, v.Y * Scale, v.Z * Scale );

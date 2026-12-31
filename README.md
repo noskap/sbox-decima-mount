@@ -20,7 +20,7 @@ time from your own installed Steam copies. No models, textures or other game fil
 | Maps | Prologue and Central | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The Central Region is experimental. The Eastern Region and the other regions are not in yet |
 | Animations | No | No | Models stand in their rest pose |
 | Facial animation | No | No | |
-| Ragdolls | No | No | |
+| Ragdolls | Yes | Yes | Fitted to the skeleton and skin. Spawn a character or creature and it falls as a ragdoll |
 | Sounds and music | No | No | |
 | Outfit and colour variations | No | No | Only what is built into each model |
 | Particles and effects | No | No | |
