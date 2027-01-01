@@ -39,6 +39,15 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 				models[path] = model = Model.Load( $"mount://{Host.Ident}/{path}.vmdl" );
 			if ( model is null || model.IsError ) { missing++; continue; }
 			var go = Child( props, path.Substring( path.LastIndexOf( '/' ) + 1 ) );
+			if ( WaterPool( item.Prefab ) )
+			{
+				var clipped = ClipWater( world, item.Place, model, $"{path}/{item.Place.M41:0.###}_{item.Place.M42:0.###}_{item.Place.M43:0.###}" );
+				if ( clipped is null ) { go.Destroy(); continue; }
+				held.Add( clipped );
+				go.AddComponent<ModelRenderer>().Model = clipped;
+				placed++;
+				continue;
+			}
 			go.WorldTransform = ToEngine( item.Place );
 			go.AddComponent<ModelRenderer>().Model = model;
 			if ( Solid( item.Prefab ) && model.Physics?.Parts?.Count > 0 )
@@ -141,6 +150,93 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 		}
 	}
 
+	/// <summary>A water pool is a flat plane the game scales over a basin. Keep only the part above the ground.</summary>
+	static bool WaterPool( string prefab ) =>
+		prefab.Contains( "/water/natr_wter_p", StringComparison.OrdinalIgnoreCase );
+
+	Model ClipWater( DecimaWorld world, System.Numerics.Matrix4x4 place, Model source, string path )
+	{
+		var material = source.Materials.FirstOrDefault();
+		if ( material is null ) return null;
+		var bounds = source.Bounds;
+		// The model is already turned into s&box: engine x is game y, engine y is minus game x
+		float minX = -bounds.Maxs.y / DecimaWorld.Scale, maxX = -bounds.Mins.y / DecimaWorld.Scale;
+		float minY = bounds.Mins.x / DecimaWorld.Scale, maxY = bounds.Maxs.x / DecimaWorld.Scale;
+		float localZ = bounds.Maxs.z / DecimaWorld.Scale;
+		float span = Math.Max( maxX - minX, maxY - minY ) * Math.Max( ScaleOf( place ), 1f );
+		int steps = Math.Clamp( (int)Math.Ceiling( span ), 4, 160 );
+		var depth = new float[steps + 1, steps + 1];
+		var game = new System.Numerics.Vector3[steps + 1, steps + 1];
+		for ( int y = 0; y <= steps; y++ )
+			for ( int x = 0; x <= steps; x++ )
+			{
+				float lx = minX + ( maxX - minX ) * x / steps, ly = minY + ( maxY - minY ) * y / steps;
+				var at = System.Numerics.Vector3.Transform( new System.Numerics.Vector3( lx, ly, localZ ), place );
+				game[x, y] = at;
+				depth[x, y] = at.Z - GroundAt( world, at.X, at.Y );
+			}
+
+		var vertices = new List<Vertex>();
+		var indices = new List<int>();
+		for ( int y = 0; y < steps; y++ )
+			for ( int x = 0; x < steps; x++ )
+			{
+				ClipCell( game[x, y], depth[x, y], game[x + 1, y], depth[x + 1, y], game[x + 1, y + 1], depth[x + 1, y + 1], vertices, indices );
+				ClipCell( game[x, y], depth[x, y], game[x + 1, y + 1], depth[x + 1, y + 1], game[x, y + 1], depth[x, y + 1], vertices, indices );
+			}
+		if ( indices.Count == 0 ) return null;
+
+		var mesh = new Mesh( material );
+		mesh.CreateVertexBuffer( vertices.Count, vertices );
+		mesh.CreateIndexBuffer( indices.Count, indices );
+		mesh.Bounds = BBox.FromPoints( vertices.Select( v => v.Position ) );
+		return Model.Builder.WithName( path + "/pool" ).AddMesh( mesh ).Create();
+	}
+
+	static void ClipCell( System.Numerics.Vector3 a, float da, System.Numerics.Vector3 b, float db, System.Numerics.Vector3 c, float dc, List<Vertex> vertices, List<int> indices )
+	{
+		var poly = new List<(System.Numerics.Vector3 Point, float Depth)> { (a, da), (b, db), (c, dc) };
+		var kept = new List<System.Numerics.Vector3>();
+		for ( int i = 0; i < poly.Count; i++ )
+		{
+			var current = poly[i];
+			var next = poly[( i + 1 ) % poly.Count];
+			bool inside = current.Depth >= 0, nextInside = next.Depth >= 0;
+			if ( inside ) kept.Add( current.Point );
+			if ( inside != nextInside )
+			{
+				float t = current.Depth / ( current.Depth - next.Depth );
+				kept.Add( System.Numerics.Vector3.Lerp( current.Point, next.Point, t ) );
+			}
+		}
+		if ( kept.Count < 3 ) return;
+		int first = vertices.Count;
+		foreach ( var point in kept )
+			vertices.Add( new Vertex
+			{
+				Position = DecimaWorld.ToEngine( point ),
+				Normal = Vector3.Up,
+				Tangent = new Vector4( 0, -1, 0, 1 ),
+				Uv = Vector2.Zero,
+			} );
+		for ( int i = 1; i + 1 < kept.Count; i++ )
+		{
+			// Wound so the water faces up after the turn into s&box
+			indices.Add( first ); indices.Add( first + i ); indices.Add( first + i + 1 );
+		}
+	}
+
+	static float GroundAt( DecimaWorld world, float x, float y )
+	{
+		int tx = (int)Math.Floor( x / world.TileSize ), ty = (int)Math.Floor( y / world.TileSize );
+		var tile = world.Tiles.FirstOrDefault( t => t.X == tx && t.Y == ty );
+		if ( tile is null ) return float.PositiveInfinity;
+		return tile.HeightAt( ( x - tx * world.TileSize ) / world.TileSize, ( y - ty * world.TileSize ) / world.TileSize );
+	}
+
+	static float ScaleOf( System.Numerics.Matrix4x4 place ) =>
+		Math.Max( new System.Numerics.Vector3( place.M11, place.M12, place.M13 ).Length(), new System.Numerics.Vector3( place.M21, place.M22, place.M23 ).Length() );
+
 	static DecimaMaterial Surface( WorldTile tile )
 	{
 		var surface = new DecimaMaterial { Key = $"ground {tile.X} {tile.Y}", TwoSided = false };
@@ -199,7 +295,8 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 			&& !prefab.Contains( "decal", StringComparison.OrdinalIgnoreCase )
 			&& !prefab.Contains( "natr_grss", StringComparison.OrdinalIgnoreCase )
 			&& !prefab.Contains( "natr_moss", StringComparison.OrdinalIgnoreCase )
-			&& !prefab.Contains( "dc_snow", StringComparison.OrdinalIgnoreCase );
+			&& !prefab.Contains( "dc_snow", StringComparison.OrdinalIgnoreCase )
+			&& !WaterPool( prefab );
 	}
 
 	static GameObject Child( GameObject parent, string name ) => new( true, name ) { Parent = parent, NetworkMode = NetworkMode.Never };
