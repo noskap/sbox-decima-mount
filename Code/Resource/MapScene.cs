@@ -1,5 +1,6 @@
 using DecimaEngine.Formats;
 using DecimaEngine.Mounts;
+using Sandbox.Mounting;
 
 namespace DecimaEngine.Resource;
 
@@ -66,6 +67,7 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 
 		AddStart( root, world );
 		root.AddComponent<DecimaMapView>();
+		PaintGround( ground, world );
 
 		Log.Info( $"{Host.LogName}: built {Title} in {timer.ElapsedMilliseconds} ms: {world.Tiles.Count} tiles, {placed} placed, {missing} missing, {world.Water.Count} water" );
 		foreach ( var problem in world.Problems.Distinct().Take( 8 ) ) Log.Warning( $"{Host.LogName}: {Title}: {problem}" );
@@ -124,6 +126,19 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 		var collider = go.AddComponent<ModelCollider>();
 		collider.Model = model;
 		collider.Static = true;
+	}
+
+	void PaintGround( GameObject ground, DecimaWorld world )
+	{
+		foreach ( var tile in world.Tiles )
+		{
+			if ( tile.Albedo is null ) continue;
+			var go = ground.Children.FirstOrDefault( child => child.Name == $"Tile {tile.X},{tile.Y}" );
+			var material = go?.Components.Get<ModelRenderer>()?.Model?.Materials.FirstOrDefault();
+			if ( material is null ) continue;
+			var dds = Dds.From( tile.Albedo, Host.GameFiles.Read, DecimaMount.MaxTextureSize );
+			if ( dds is not null ) material.Set( "Color", TextureLoader.FromDds( dds ) );
+		}
 	}
 
 	static DecimaMaterial Surface( WorldTile tile )

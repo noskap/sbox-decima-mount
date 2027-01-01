@@ -97,7 +97,7 @@ namespace DecimaEngine.Formats
 			}
 			string env = folder + "/leveldata/gl_env";
 			foreach ( var name in files.Names )
-				if ( ( name == env || name.StartsWith( env + "/" ) ) && files.Has( name ) && !name.Contains( "/superlow/" ) && !name.Contains( "generated_content" ) )
+				if ( ( name == env || name.StartsWith( env + "/" ) ) && files.Has( name ) && !name.Contains( "/superlow/" ) && !name.Contains( "generated_content" ) && !name.Contains( "baked_lod" ) )
 					yield return name;
 			foreach ( var name in files.Names )
 				if ( UseMission( name, area ) && files.Has( name ) )

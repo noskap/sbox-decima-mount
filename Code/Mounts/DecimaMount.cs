@@ -42,19 +42,20 @@ public abstract class DecimaMount : BaseGameMount
 		material.SetFeature( "F_TRANSLUCENT", surface.Blended ? 1 : 0 );
 		material.SetFeature( "F_RENDER_BACKFACES", surface.TwoSided ? 1 : 0 );
 		material.SetFeature( "F_SECONDARY_UV", surface.Strands is not null ? 1 : 0 );
+		material.SetFeature( "F_WATER", surface.Water ? 1 : 0 );
 
 		var glow = surface[TextureRole.Glow];
-		// What only glows is black underneath
-		material.Set( "g_tColor", Load( surface[TextureRole.Color], problems ) ?? ( glow is null ? Flat( 170, 170, 170 ) : Flat( 0, 0, 0 ) ) );
+		// What only glows is black underneath. Water has no colour picture: the game shades it from the sky and the depth
+		material.Set( "g_tColor", Load( surface[TextureRole.Color], problems ) ?? ( surface.Water ? Flat( 22, 54, 64 ) : glow is null ? Flat( 170, 170, 170 ) : Flat( 0, 0, 0 ) ) );
 		material.Set( "g_tNormal", Load( surface[TextureRole.Normal], problems ) ?? Flat( 128, 128, 255 ) );
 		SetGrey( material, "Alpha", surface[TextureRole.Alpha], 255, problems );
 		SetGrey( material, "Occlusion", surface[TextureRole.Occlusion], 255, problems );
-		SetGrey( material, "Roughness", surface[TextureRole.Roughness], 170, problems );
-		SetGrey( material, "Reflectance", surface[TextureRole.Reflectance], 55, problems );
+		SetGrey( material, "Roughness", surface[TextureRole.Roughness], surface.Water ? (byte)28 : (byte)170, problems );
+		SetGrey( material, "Reflectance", surface[TextureRole.Reflectance], surface.Water ? (byte)40 : (byte)55, problems );
 		SetGrey( material, "Strands", surface.Strands, 128, problems );
 		material.Set( "g_bColoredReflectance", surface[TextureRole.Reflectance] is { Channel: < 0 } );
 		material.Set( "g_tGlow", Load( glow, problems ) ?? Flat( 0, 0, 0 ) );
-		material.Set( "g_flGlowScale", glow is null ? 0f : 2f );
+		material.Set( "g_flGlowScale", glow is null ? 0f : surface.GlowScale );
 		material.Set( "g_flNormalGreen", -1f );
 		material.Set( "g_flAlphaTestReference", 0.5f );
 		// The game tints the pale suit texture from a palette. Row 0 is the default colour

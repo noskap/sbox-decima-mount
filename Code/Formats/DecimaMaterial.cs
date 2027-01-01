@@ -28,7 +28,9 @@ namespace DecimaEngine.Formats
 		public string SetName = "";
 		/// <summary>False when it only casts shadows or the like.</summary>
 		public bool Drawn = true;
-		public bool Cutout, TwoSided, Blended, Glows;
+		public bool Cutout, TwoSided, Blended, Glows, Water;
+		/// <summary>How brightly the glow picture is added. The game stores this; 2 is only the fallback.</summary>
+		public float GlowScale = 2f;
 		/// <summary>Lies on another surface: blended over it, and drawn a hair above it.</summary>
 		public bool Decal;
 		public readonly Dictionary<TextureRole, TextureUse> Textures = new Dictionary<TextureRole, TextureUse>();
@@ -64,7 +66,28 @@ namespace DecimaEngine.Formats
 			var uses = new List<(TextureRole Role, TextureUse Use, int Score, int Place)>();
 			string home = files.Second ? Home( files, effect, best ) : Folder( files.NameOf( group ) );
 			DecimaObject painted = null, tint = null;
+			TextureUse waterNormal = null;
+			// Water keeps its colour in the shader, and its meshes have no texture coordinates
+			result.Water = group.Int( "MaterialType" ) is 64 or 68;
+			foreach ( DecimaObject set in sets )
+				foreach ( DecimaObject technique in ( (DecimaObject)set ).List( "RenderTechniques" ) )
+				{
+					if ( Kind( technique, files ) == 16 ) result.Water = true;
+					foreach ( DecimaObject binding in technique.List( "TextureBindings" ) )
+					{
+						var item = files.Follow( effect, binding.Link( "TextureResource" ) );
+						if ( item?.Extra is not TextureData data ) continue;
+						string name = files.NameOf( item );
+						if ( name.Contains( "fxt_wtrsrf" ) ) { result.Water = true; waterNormal = new TextureUse { Key = item.Id.ToString(), Data = data }; }
+						else if ( result.Water && waterNormal is null && name.Contains( "worleynoise_nmt" ) )
+							waterNormal = new TextureUse { Key = item.Id.ToString(), Data = data };
+					}
+				}
 			foreach ( var technique in new[] { best }.Concat( techniques.Where( t => t != best && Kind( t, files ) is 2 or 3 ) ) )
+			{
+				foreach ( DecimaObject variable in technique.List( "VariableBindings" ) )
+					if ( variable.Int( "VariableIDHash" ) == 0x1EC22FC5 )
+						result.GlowScale = BitConverter.Int32BitsToSingle( (int)variable.Int( "VariableData0" ) );
 				foreach ( DecimaObject binding in technique.List( "TextureBindings" ) )
 				{
 					var item = files.Follow( effect, binding.Link( "TextureResource" ) );
@@ -96,18 +119,16 @@ namespace DecimaEngine.Formats
 					else if ( item.Extra is TextureData[] { Length: > 0 } list && role != TextureRole.None )
 						uses.Add( (role, new TextureUse { Key = item.Id + "0", Data = list[0], Channel = Single( role ) ? 0 : -1 }, score - 2, uses.Count) );
 				}
+			}
 
 			foreach ( var use in uses.Where( u => u.Score > -50 && u.Use.Data.Kind == 0 ).OrderByDescending( u => u.Score ).ThenBy( u => u.Place ) )
 				result.Textures.TryAdd( use.Role, use.Use );
-			if ( files.Second )
-			{
-				tested = depth.Count > 0;
-				// Hair is tinted by a picture on its own, and has its grey strands in a set that isn't bound as a colour
-				if ( !result.Textures.ContainsKey( TextureRole.Color ) && painted is not null )
-					foreach ( var (own, use) in Set( files, painted, "" ) ) if ( own is TextureRole.Color ) { uses.Add( (own, use, 0, uses.Count) ); result.Textures.TryAdd( own, use ); }
-				if ( !result.Textures.ContainsKey( TextureRole.Color ) && tint is not null )
-					result.Textures[TextureRole.Color] = new TextureUse { Key = tint.Id.ToString(), Data = (TextureData)tint.Extra };
-			}
+			if ( files.Second ) tested = depth.Count > 0;
+			// A set can hold the colour even when the drawing technique doesn't bind it as one. Ice does that.
+			if ( !result.Textures.ContainsKey( TextureRole.Color ) && painted is not null )
+				foreach ( var (own, use) in Set( files, painted, "" ) ) if ( own is TextureRole.Color ) { uses.Add( (own, use, 0, uses.Count) ); result.Textures.TryAdd( own, use ); }
+			if ( files.Second && !result.Textures.ContainsKey( TextureRole.Color ) && tint is not null )
+				result.Textures[TextureRole.Color] = new TextureUse { Key = tint.Id.ToString(), Data = (TextureData)tint.Extra };
 			// A clear film: the wet of an eye, the glass over a lamp. Drawn solid it is a white shell
 			if ( result.Blended && result[TextureRole.Color] is null && result[TextureRole.Alpha] is null && result[TextureRole.Glow] is null ) result.Drawn = false;
 			if ( files.Second && result.Textures.Count == 0 && techniques.Any( t => Kind( t, files ) is 17 ) ) result.Drawn = false;
@@ -126,9 +147,10 @@ namespace DecimaEngine.Formats
 				result.Strands = color;
 				result.Textures[TextureRole.Color] = colours;
 			}
+			if ( result.Water && waterNormal is not null ) result.Textures[TextureRole.Normal] = waterNormal;
 			result.Name = result[TextureRole.Color]?.Key ?? "";
 			result.Key = string.Join( ";", result.Textures.OrderBy( t => t.Key ).Select( t => $"{(int)t.Key}:{t.Value.Key}:{t.Value.Channel}" ) )
-				+ $";{result.Strands?.Key};{result.Palette?.Key}{( result.Cutout ? "c" : "" )}{( result.TwoSided ? "t" : "" )}{( result.Decal ? "d" : result.Blended ? "b" : "" )}{( result.Glows ? "g" : "" )}";
+				+ $";{result.Strands?.Key};{result.Palette?.Key};{result.GlowScale}{( result.Cutout ? "c" : "" )}{( result.TwoSided ? "t" : "" )}{( result.Decal ? "d" : result.Blended ? "b" : "" )}{( result.Glows ? "g" : "" )}{( result.Water ? "w" : "" )}";
 			return result;
 		}
 

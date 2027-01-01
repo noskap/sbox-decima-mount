@@ -16,6 +16,7 @@ public struct Decima : ISurface
 	[Feature, Blend( BlendMode.Alpha )] bool Translucent;
 	[Feature, TwoSided] bool RenderBackfaces;
 	[Feature] bool SecondaryUv;
+	[Feature] bool Water;
 
 	[Srgb, TextureAttribute( "RepresentativeTexture" )] Texture2D Color;
 	Texture2D Normal;
@@ -53,7 +54,9 @@ public struct Decima : ISurface
 		float masked = max( i.Sample( Mask, i.Uv ).r, i.Sample( Mask, i.Uv ).g );
 		albedo *= lerp( float3( 1, 1, 1 ), Tint / 0.6, masked );
 
-		float3 normal = ComputeNormalFromRGTexture( i.Sample( Normal, i.Uv ).rg );
+		// Water meshes have no texture coordinates: the game lays the ripples out from the world
+		float2 uv = Water ? i.Position.xy * 0.004 + float2( i.Time * 0.012, i.Time * 0.007 ) : i.Uv;
+		float3 normal = ComputeNormalFromRGTexture( i.Sample( Normal, uv ).rg );
 		normal.y *= NormalGreen;
 		o.Normal = i.ToWorld( normal );
 

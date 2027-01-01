@@ -89,7 +89,7 @@ Death Stranding Director's Cut keeps some old or shortened names. These are the 
 - **Fur** in Death Stranding 2 looks patchy, for example on the wallaby.
 - **Layered scenery** in Death Stranding Director's Cut uses only one of its layers, without tiling.
 - **Large textures** are limited to 2048 pixels a side.
-- **The maps** are ground, water and placed scenery, including buildings and props from the mission scenes. Water is drawn with the game's own meshes, which look pale here. Rocks, cliffs, trees and buildings are solid near the camera. Grass, moss and snow marks are walked through. Grass placed for cutscenes, weather, and building interiors are left out. The firing range shows the training course: the other combat simulations rebuild the same ground.
+- **The maps** are ground, water and placed scenery, including buildings and props from the mission scenes. Water is drawn with the game's own meshes, coloured and rippled here rather than with the game's water shader. Rocks, cliffs, trees and buildings are solid near the camera. Grass, moss and snow marks are walked through. Grass placed for cutscenes, weather, and building interiors are left out. The firing range shows the training course: the other combat simulations rebuild the same ground.
 - **The Central Region is experimental.** Treat it as such. It takes a few minutes to open, needs at least 20 GB of RAM, and runs at about 5 to 15 FPS.
 
 ## Development
