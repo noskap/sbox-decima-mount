@@ -17,7 +17,7 @@ time from your own installed Steam copies. No models, textures or other game fil
 | Body groups | Yes | Yes | Switch parts such as hoods, masks and gear on and off |
 | Collision | Yes | Yes | Approximate shapes made from the model; bullets hit the exact surface |
 | Original names | Yes | Partly | Death Stranding 2 doesn't store any. See the known problems |
-| Maps | Prologue, Eastern, Central, Western, WW1, WW2, Vietnam, the Beach and the firing range | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The Central Region is experimental. The edge of the map is not in yet |
+| Maps | Prologue, Eastern, Central, Western, WW1, WW2, Vietnam, the Beach and the firing range | No | Ground, water, and the rocks, plants, concrete and buildings placed on them. The ground and the sea carry on past the last tile. The Central Region is experimental |
 | Animations | No | No | Models stand in their rest pose |
 | Facial animation | No | No | |
 | Ragdolls | Yes | Yes | Fitted to the skeleton and skin. Spawn a character or creature and it falls as a ragdoll |
@@ -89,7 +89,7 @@ Death Stranding Director's Cut keeps some old or shortened names. These are the 
 - **Fur** in Death Stranding 2 looks patchy, for example on the wallaby.
 - **Layered scenery** in Death Stranding Director's Cut uses only one of its layers, without tiling.
 - **Large textures** are limited to 2048 pixels a side.
-- **The maps** are ground, water and placed scenery, including buildings and props from the mission scenes. Water is drawn with the game's own meshes, coloured and rippled here rather than with the game's water shader. Rocks, cliffs, trees and buildings are solid near the camera. Grass, moss and snow marks are walked through. Grass placed for cutscenes, weather, and building interiors are left out. The firing range shows the training course: the other combat simulations rebuild the same ground.
+- **The maps** are ground, water and placed scenery, including buildings and props from the mission scenes. Water is drawn with the game's own meshes, coloured and rippled here rather than with the game's water shader. Rocks, cliffs, trees and buildings are solid near the camera. Grass, moss and snow marks are walked through. Grass placed for cutscenes, weather, and building interiors are left out. The game stores no ground past the last tile, so the border is carried outward and the sea continues where that border is underwater. The firing range shows the training course: the other combat simulations rebuild the same ground.
 - **The Central Region is experimental.** Treat it as such. It takes a few minutes to open, needs at least 20 GB of RAM, and runs at about 5 to 15 FPS.
 
 ## Development

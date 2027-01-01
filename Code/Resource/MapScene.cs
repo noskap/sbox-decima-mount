@@ -74,6 +74,7 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 			}
 		}
 
+		AddEdge( root, water, world );
 		AddStart( root, world );
 		root.AddComponent<DecimaMapView>();
 		PaintGround( ground, world );
@@ -135,6 +136,179 @@ sealed class MapScene( string area, string title ) : SceneLoader<DeathStrandingM
 		var collider = go.AddComponent<ModelCollider>();
 		collider.Model = model;
 		collider.Static = true;
+	}
+
+	/// <summary>
+	/// The game keeps no ground past the last tile. Carry each open border outward, and the sea with it where the border is underwater.
+	/// </summary>
+	void AddEdge( GameObject root, GameObject water, DecimaWorld world )
+	{
+		if ( world.Tiles.Count == 0 ) return;
+		var tiles = world.Tiles.ToDictionary( tile => ( tile.X, tile.Y ) );
+		float sea = SeaLevel( water );
+		var edge = Child( root, "Edge" );
+		edge.IsStatic = true;
+		var waterMaterial = water.Children.Select( child => child.Components.Get<ModelRenderer>()?.Model?.Materials.FirstOrDefault() ).FirstOrDefault( material => material is not null );
+		const float reach = 8192f;
+		const int steps = 24;
+
+		foreach ( var tile in world.Tiles )
+		{
+			bool north = !tiles.ContainsKey( ( tile.X, tile.Y + 1 ) );
+			bool south = !tiles.ContainsKey( ( tile.X, tile.Y - 1 ) );
+			bool east = !tiles.ContainsKey( ( tile.X + 1, tile.Y ) );
+			bool west = !tiles.ContainsKey( ( tile.X - 1, tile.Y ) );
+			if ( !north && !south && !east && !west ) continue;
+			var material = Host.GetMaterial( Surface( tile ), new List<string>() );
+			float x0 = tile.X * world.TileSize, y0 = tile.Y * world.TileSize, size = world.TileSize;
+			if ( north ) AddStrip( edge, tile, material, waterMaterial, sea, steps, x0, y0 + size, size, 0, 0, 1, reach, $"n{tile.X}_{tile.Y}" );
+			if ( south ) AddStrip( edge, tile, material, waterMaterial, sea, steps, x0, y0, size, 0, 0, -1, reach, $"s{tile.X}_{tile.Y}" );
+			if ( east ) AddStrip( edge, tile, material, waterMaterial, sea, steps, x0 + size, y0, 0, size, 1, 0, reach, $"e{tile.X}_{tile.Y}" );
+			if ( west ) AddStrip( edge, tile, material, waterMaterial, sea, steps, x0, y0, 0, size, -1, 0, reach, $"w{tile.X}_{tile.Y}" );
+			if ( north && east ) AddCorner( edge, tile, material, waterMaterial, sea, x0 + size, y0 + size, 1, 1, reach, $"ne{tile.X}_{tile.Y}" );
+			if ( north && west ) AddCorner( edge, tile, material, waterMaterial, sea, x0, y0 + size, -1, 1, reach, $"nw{tile.X}_{tile.Y}" );
+			if ( south && east ) AddCorner( edge, tile, material, waterMaterial, sea, x0 + size, y0, 1, -1, reach, $"se{tile.X}_{tile.Y}" );
+			if ( south && west ) AddCorner( edge, tile, material, waterMaterial, sea, x0, y0, -1, -1, reach, $"sw{tile.X}_{tile.Y}" );
+		}
+	}
+
+	static float SeaLevel( GameObject water )
+	{
+		var levels = water.Children
+			.Select( child => child.Components.Get<ModelRenderer>()?.Model?.Bounds.Maxs.z ?? 0f )
+			.Where( z => z > 1f )
+			.OrderBy( z => z )
+			.ToList();
+		return levels.Count == 0 ? float.NaN : levels[levels.Count / 2] / DecimaWorld.Scale;
+	}
+
+	void AddStrip( GameObject parent, WorldTile tile, Material ground, Material waterMaterial, float sea, int steps, float x, float y, float dx, float dy, float ox, float oy, float reach, string name )
+	{
+		var land = new List<Vector3>();
+		var wet = new List<Vector3>();
+		var landIndex = new List<int>();
+		var wetIndex = new List<int>();
+		var landUv = new List<Vector2>();
+		int across = steps, outward = 8;
+		for ( int j = 0; j <= outward; j++ )
+			for ( int i = 0; i <= across; i++ )
+			{
+				float along = i / (float)across, away = j / (float)outward;
+				// Start a little inside the tile so the carried ground meets the shore
+				float gx = x + dx * along + ox * ( reach * away - 8f );
+				float gy = y + dy * along + oy * ( reach * away - 8f );
+				float height = EdgeHeight( tile, gx, gy );
+				land.Add( DecimaWorld.ToEngine( new System.Numerics.Vector3( gx, gy, height ) ) );
+				landUv.Add( EdgeUv( tile, gx, gy ) );
+				wet.Add( DecimaWorld.ToEngine( new System.Numerics.Vector3( gx, gy, sea ) ) );
+			}
+		for ( int j = 0; j < outward; j++ )
+			for ( int i = 0; i < across; i++ )
+			{
+				int a = j * ( across + 1 ) + i;
+				Quad( landIndex, a, a + 1, a + across + 1, a + across + 2 );
+				if ( Wet( land[a].z, sea ) && Wet( land[a + 1].z, sea ) && Wet( land[a + across + 1].z, sea ) && Wet( land[a + across + 2].z, sea ) )
+					Quad( wetIndex, a, a + 1, a + across + 1, a + across + 2 );
+			}
+		FaceUp( land, landIndex );
+		FaceUp( wet, wetIndex );
+		PlaceMesh( parent, ground, land, landUv, landIndex, $"{area}/edge/{name}", false );
+		if ( waterMaterial is not null && wetIndex.Count > 0 )
+			PlaceMesh( parent, waterMaterial, wet, null, wetIndex, $"{area}/edge/{name}/sea", false );
+	}
+
+	void AddCorner( GameObject parent, WorldTile tile, Material ground, Material waterMaterial, float sea, float x, float y, float ox, float oy, float reach, string name )
+	{
+		const int steps = 8;
+		var land = new List<Vector3>();
+		var wet = new List<Vector3>();
+		var landIndex = new List<int>();
+		var wetIndex = new List<int>();
+		var landUv = new List<Vector2>();
+		float height = EdgeHeight( tile, x, y );
+		var uv = EdgeUv( tile, x, y );
+		for ( int j = 0; j <= steps; j++ )
+			for ( int i = 0; i <= steps; i++ )
+			{
+				float gx = x + ox * ( reach * i / steps - 8f ), gy = y + oy * ( reach * j / steps - 8f );
+				land.Add( DecimaWorld.ToEngine( new System.Numerics.Vector3( gx, gy, height ) ) );
+				landUv.Add( uv );
+				wet.Add( DecimaWorld.ToEngine( new System.Numerics.Vector3( gx, gy, sea ) ) );
+			}
+		for ( int j = 0; j < steps; j++ )
+			for ( int i = 0; i < steps; i++ )
+			{
+				int a = j * ( steps + 1 ) + i;
+				Quad( landIndex, a, a + 1, a + steps + 1, a + steps + 2 );
+				if ( Wet( land[a].z, sea ) ) Quad( wetIndex, a, a + 1, a + steps + 1, a + steps + 2 );
+			}
+		FaceUp( land, landIndex );
+		FaceUp( wet, wetIndex );
+		PlaceMesh( parent, ground, land, landUv, landIndex, $"{area}/edge/{name}", false );
+		if ( waterMaterial is not null && wetIndex.Count > 0 )
+			PlaceMesh( parent, waterMaterial, wet, null, wetIndex, $"{area}/edge/{name}/sea", false );
+	}
+
+	static bool Wet( float engineZ, float sea ) => !float.IsNaN( sea ) && engineZ / DecimaWorld.Scale <= sea + 0.75f;
+
+	static float EdgeHeight( WorldTile tile, float x, float y )
+	{
+		float u = Math.Clamp( ( x - tile.X * 256f ) / 256f, 0f, 1f );
+		float v = Math.Clamp( ( y - tile.Y * 256f ) / 256f, 0f, 1f );
+		return tile.HeightAt( u, v );
+	}
+
+	static Vector2 EdgeUv( WorldTile tile, float x, float y )
+	{
+		float u = Math.Clamp( ( x - tile.X * 256f ) / 256f, 0f, 1f );
+		float v = Math.Clamp( ( y - tile.Y * 256f ) / 256f, 0f, 1f );
+		return new Vector2( u, 1f - v );
+	}
+
+	static void Quad( List<int> indices, int a, int b, int c, int d )
+	{
+		indices.Add( a ); indices.Add( b ); indices.Add( c );
+		indices.Add( b ); indices.Add( d ); indices.Add( c );
+	}
+
+	/// <summary>Some borders run the other way, which turns the ground over. Keep every face looking up.</summary>
+	static void FaceUp( List<Vector3> points, List<int> indices )
+	{
+		if ( indices.Count < 3 ) return;
+		var normal = Vector3.Cross( points[indices[1]] - points[indices[0]], points[indices[2]] - points[indices[0]] );
+		if ( normal.z >= 0 ) return;
+		for ( int i = 0; i < indices.Count; i += 3 )
+			( indices[i + 1], indices[i + 2] ) = ( indices[i + 2], indices[i + 1] );
+	}
+
+	void PlaceMesh( GameObject parent, Material material, List<Vector3> points, List<Vector2> uv, List<int> indices, string name, bool collide )
+	{
+		if ( indices.Count == 0 || material is null ) return;
+		var vertices = new Vertex[points.Count];
+		for ( int i = 0; i < points.Count; i++ )
+			vertices[i] = new Vertex
+			{
+				Position = points[i],
+				Normal = Vector3.Up,
+				Tangent = new Vector4( 0, -1, 0, 1 ),
+				Uv = uv is null ? Vector2.Zero : uv[i],
+			};
+		var mesh = new Mesh( material );
+		mesh.CreateVertexBuffer( vertices.Length, vertices );
+		mesh.CreateIndexBuffer( indices.Count, indices );
+		mesh.Bounds = BBox.FromPoints( points );
+		var builder = Model.Builder.WithName( name ).AddMesh( mesh );
+		if ( collide ) builder = builder.AddCollisionMesh( points, indices );
+		var model = builder.Create();
+		held.Add( model );
+		var go = Child( parent, name.Substring( name.LastIndexOf( '/' ) + 1 ) );
+		go.AddComponent<ModelRenderer>().Model = model;
+		if ( collide )
+		{
+			var collider = go.AddComponent<ModelCollider>();
+			collider.Model = model;
+			collider.Static = true;
+		}
 	}
 
 	void PaintGround( GameObject ground, DecimaWorld world )
